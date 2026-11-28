@@ -1,0 +1,64 @@
+---
+import Base from '../layouts/Base.astro';
+import { tracks } from '../data/tracks';
+
+const plots = [
+  { id: 'imagery', idx: '02', title: 'Imagery', accent: 'var(--blood)', text: 'Stills, covers, art, the visual side of everything.' },
+  { id: 'video', idx: '03', title: 'Video', accent: 'var(--plum)', text: 'Visuals, sessions, and whatever moves.' },
+  { id: 'lab', idx: '04', title: 'Lab', accent: 'var(--moss)', text: 'Tools, experiments, and vibe-coded creations.' },
+];
+---
+
+<Base>
+  <main>
+    <section class="hero">
+      <p class="eyebrow">// a personal library, grown, not posted</p>
+      <h1 class="title">BRAWNY<span class="tld">.dev</span></h1>
+      <p class="lede">Music first. Then imagery, video, and whatever else gets built.</p>
+      <div class="status"><span class="seed"></span> seeding: first releases soon</div>
+    </section>
+
+    <section class="library" aria-labelledby="library-h">
+      <div class="section-head">
+        <h2 id="library-h">The Library</h2>
+        <span class="rule"></span>
+      </div>
+
+      <div class="plots">
+        <article class="plot featured" id="music" style="--accent: var(--sun)">
+          <span class="idx">01 / music</span>
+          <h3>Music</h3>
+          <p>The main thing. Hit play and let it run: the whole library, front to back.</p>
+          {tracks.length > 0 ? (
+            <ol class="tracks">
+              {tracks.map((t, i) => (
+                <li>
+                  <button data-track-index={i}>
+                    <span class="n">{String(i + 1).padStart(2, '0')}</span>
+                    <span class="t">{t.title}</span>
+                    <span class="d">{t.released ?? ''}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div class="empty">empty plot: nothing planted yet</div>
+          )}
+        </article>
+
+        {plots.map((p) => (
+          <article class="plot" id={p.id} style={`--accent: ${p.accent}`}>
+            <span class="idx">{p.idx} / {p.id}</span>
+            <h3>{p.title}</h3>
+            <p>{p.text}</p>
+            <div class="empty">empty plot: nothing planted yet</div>
+          </article>
+        ))}
+      </div>
+
+      <p class="manifesto">
+        No feed. No algorithm. <strong>Just the work,</strong> kept in one place you can come back to.
+      </p>
+    </section>
+  </main>
+</Base>

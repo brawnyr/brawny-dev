@@ -1,0 +1,78 @@
+---
+import '@fontsource-variable/fraunces/full.css';
+import '@fontsource-variable/jetbrains-mono';
+import '../styles/global.css';
+import { tracks } from '../data/tracks';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+const {
+  title = 'BRAWNY — brawny.dev',
+  description = 'Music, imagery, video and things built by Brawny. A personal library, not a feed.',
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#120d09" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:type" content="website" />
+  </head>
+  <body>
+    <div class="jungle" aria-hidden="true"><canvas id="jungle"></canvas></div>
+
+    <header class="site-header">
+      <a class="wordmark" href="/"><span class="seed"></span>Brawny</a>
+      <nav aria-label="Sections">
+        <a href="#music">music</a>
+        <a href="#imagery">imagery</a>
+        <a href="#video">video</a>
+        <a href="#lab">lab</a>
+      </nav>
+    </header>
+
+    <slot />
+
+    <footer class="site-footer">
+      © {new Date().getFullYear()} Brawny · brawny.dev · grown by hand, wired with a little vibe code
+    </footer>
+
+    <div class="player" id="player" data-tracks={JSON.stringify(tracks)} role="region" aria-label="Music player">
+      <div class="controls">
+        <button class="prev" aria-label="Previous track">
+          <svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg>
+        </button>
+        <button class="play" aria-label="Play">
+          <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+          <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
+        </button>
+        <button class="next" aria-label="Next track">
+          <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg>
+        </button>
+      </div>
+      <div class="now">
+        <div class="now-title">—</div>
+        <div class="now-sub"></div>
+        <div class="bar" aria-hidden="true"><div class="bar-track"><div class="bar-fill"></div></div></div>
+      </div>
+      <div class="time">0:00 / 0:00</div>
+    </div>
+
+    <script>
+      import { startJungle } from '../scripts/jungle.js';
+      import { startPlayer } from '../scripts/player.js';
+      startJungle(document.getElementById('jungle') as HTMLCanvasElement);
+      startPlayer(document.getElementById('player') as HTMLElement);
+    </script>
+  </body>
+</html>
