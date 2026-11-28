@@ -49,7 +49,10 @@ const {
     <script>
       import { startJungle } from '../scripts/jungle.js';
       import { startPlayer } from '../scripts/player.js';
+      import { startWheel } from '../scripts/wheel.js';
       startJungle(document.getElementById('jungle') as HTMLCanvasElement);
+      const wheel = document.getElementById('wheel');
+      if (wheel) startWheel(wheel);
       startPlayer(document.getElementById('player') as HTMLElement);
     </script>
   </body>

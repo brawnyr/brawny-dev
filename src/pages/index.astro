@@ -5,14 +5,16 @@ import { tracks } from '../data/tracks';
 
 <Base>
   <main class="stage">
-    <ul class="loops">
-      {tracks.map((t) => (
-        <li>
-          <button class="loop-item" data-track-id={t.id} aria-label={`play ${t.title}`}>
-            <span class="pix" data-pix={t.title}></span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div class="wheel" id="wheel" aria-label="loops">
+      <ul class="wheel-track">
+        {tracks.map((t) => (
+          <li class="wheel-item">
+            <button class="loop-item" data-track-id={t.id} aria-label={`play ${t.title}`}>
+              <span class="pix" data-pix={t.title}></span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   </main>
 </Base>

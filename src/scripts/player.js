@@ -36,7 +36,7 @@ export function startPlayer(root) {
     if (!host) continue;
     // Kode Mono: sharp, coded monospace, broken into fine kinetic pixels
     const p = new PixelText(host, {
-      cell: 2, glyph: 46, weight: 600, pad: 80, bleed: true, idleWarm: 0,
+      cell: 1.5, glyph: 30, weight: 600, pad: 50, bleed: true, idleWarm: 0,
       family: '"Kode Mono Variable", monospace', tight: true,
     });
     p.setText(host.dataset.pix);
@@ -125,6 +125,7 @@ export function startPlayer(root) {
     stopAll();
     cur = item;
     titlePix.setText(item.title);
+    document.dispatchEvent(new CustomEvent('brawny:select', { detail: { id: item.id } }));
     titleSr.textContent = item.title;
     listButtons.forEach((b) => b.setAttribute('aria-current', String(b.dataset.trackId === item.id)));
     if (hasMS) {

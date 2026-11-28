@@ -60,22 +60,31 @@ body {
 .pix-host.frozen .pix-canvas { filter: drop-shadow(0 0 3px rgba(110, 190, 255, 0.45)); }
 .pix-canvas { transition: filter 0.6s ease; }
 
-/* center: the loop list */
-.stage {
-  position: relative;
-  z-index: 1;
-  min-height: calc(100vh - var(--player-h));
-  display: grid;
-  place-items: center;
-  padding: 48px 20px;
+/* the page: a calm center; the loop wheel sits just above the player */
+.stage { position: relative; z-index: 1; min-height: calc(100vh - var(--player-h)); }
+
+.wheel {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--player-h) + 20px);
+  transform: translateX(-50%);
+  width: min(760px, 94vw);
+  height: 90px;
+  z-index: 2;
+  perspective: 900px;
+  touch-action: pan-y;
+  user-select: none;
+  cursor: grab;
 }
-.loops { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px; justify-items: center; }
+.wheel:active { cursor: grabbing; }
+.wheel-track { list-style: none; margin: 0; padding: 0; position: absolute; inset: 0; transform-style: preserve-3d; }
+.wheel-item { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); will-change: transform, opacity; }
 .loop-item {
   border: 0;
   background: none;
-  padding: 14px 22px;
+  padding: 10px 16px;
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: 8px;
   touch-action: manipulation;
 }
 .loop-item:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
