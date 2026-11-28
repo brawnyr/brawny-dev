@@ -20,8 +20,8 @@ export function startPlayer(root) {
 
   if (!tracks.length) {
     [btnPlay, btnPrev, btnNext].forEach((b) => (b.disabled = true));
-    title.textContent = 'Nothing on the deck yet';
-    sub.textContent = 'first tracks are still growing';
+    title.textContent = '—';
+    sub.textContent = '';
     time.textContent = '';
     return;
   }

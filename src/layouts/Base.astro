@@ -9,8 +9,8 @@ interface Props {
   description?: string;
 }
 const {
-  title = 'BRAWNY — brawny.dev',
-  description = 'Music, imagery, video and things built by Brawny. A personal library, not a feed.',
+  title = 'brawny',
+  description = 'Music by Brawny.',
 } = Astro.props;
 ---
 
@@ -31,21 +31,7 @@ const {
   <body>
     <div class="jungle" aria-hidden="true"><canvas id="jungle"></canvas></div>
 
-    <header class="site-header">
-      <a class="wordmark" href="/"><span class="seed"></span>Brawny</a>
-      <nav aria-label="Sections">
-        <a href="#music">music</a>
-        <a href="#imagery">imagery</a>
-        <a href="#video">video</a>
-        <a href="#lab">lab</a>
-      </nav>
-    </header>
-
     <slot />
-
-    <footer class="site-footer">
-      © {new Date().getFullYear()} Brawny · brawny.dev · grown by hand, wired with a little vibe code
-    </footer>
 
     <div class="player" id="player" data-tracks={JSON.stringify(tracks)} role="region" aria-label="Music player">
       <div class="controls">
