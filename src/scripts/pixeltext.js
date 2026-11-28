@@ -87,6 +87,7 @@ export class PixelText {
     target.addEventListener('pointermove', (e) => this.point(e));
     target.addEventListener('pointerdown', (e) => this.point(e));
     target.addEventListener('pointerleave', () => { this.mouse.x = this.mouse.y = -1e4; });
+    if (import.meta.env?.DEV) (window.__pixelTexts ||= []).push(this); // dev inspection only
     // don't animate pixels that are off screen
     this.visible = true;
     if ('IntersectionObserver' in window) {
@@ -183,13 +184,27 @@ export class PixelText {
         next.push(this.spawn(hx, hy));
       }
     }
-    // pixels with no place in the new shape scatter, freeze and fade
+    // leftover pixels: if there's a new shape, they fly into the nearest part of it
+    // and dissolve as they land (no stray letter hanging around); if the text is
+    // gone entirely, they scatter, freeze and fade
     const kick = this.em / 55;
     old.forEach((p, i) => {
       if (used[i]) return;
       p.life = 1;
-      p.vx += (Math.random() - 0.5) * 120 * kick;
-      p.vy += (-40 - Math.random() * 90) * kick;
+      if (next.length) {
+        let best = next[0], bd = Infinity;
+        for (const q of next) {
+          const dx = q.hx - p.x, dy = q.hy - p.y, dd = dx * dx + dy * dy;
+          if (dd < bd) { bd = dd; best = q; }
+        }
+        p.hx = best.hx;
+        p.hy = best.hy;
+        p.merge = true;
+      } else {
+        p.merge = false;
+        p.vx += (Math.random() - 0.5) * 120 * kick;
+        p.vy += (-40 - Math.random() * 90) * kick;
+      }
       this.dying.push(p);
     });
     this.parts = next;
@@ -288,12 +303,28 @@ export class PixelText {
 
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const p = this.dying[i];
-      p.life -= dt * 1.4;
-      if (p.life <= 0) { this.dying.splice(i, 1); continue; }
+      if (p.merge) {
+        // absorbed: spring into the new word, fading out as it closes in
+        p.vx += (p.hx - p.x) * k * 1.4 * dt;
+        p.vy += (p.hy - p.y) * k * 1.4 * dt;
+        p.life -= dt * 2.6;
+      } else {
+        p.life -= dt * 1.4;
+      }
+      if (p.life <= 0 || reduceMotion) { this.dying.splice(i, 1); continue; }
       p.vx *= damp; p.vy *= damp;
       p.x += p.vx * dt; p.y += p.vy * dt;
-      g.globalAlpha = p.life * 0.8;
-      g.fillStyle = rgb(theme.green > 0.002 ? mix3(ICE[p.ice], greenFor(ICE[p.ice]), theme.green) : ICE[p.ice]);
+      let col;
+      if (p.merge) {
+        // same colour logic as the word it's joining
+        const disp = Math.hypot(p.x - p.hx, p.y - p.hy);
+        let hot = Math.max(0, 1 - disp / cool);
+        if (sweep) hot *= 0.05 + 0.95 * Math.max(0, Math.min(1, warm * 1.5 - ((p.hx - this.pad) / this.widthPx) * 0.5));
+        col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
+      } else col = ICE[p.ice];
+      if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
+      g.globalAlpha = p.life * (p.merge ? 0.7 : 0.8);
+      g.fillStyle = rgb(col);
       g.fillRect(p.x, p.y, size, size);
     }
     g.globalAlpha = 1;
