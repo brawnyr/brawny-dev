@@ -30,6 +30,7 @@ export class BloodBar {
     this.warm = 0;
     this.bubbles = [];
     this.splash = [];
+    this.falling = [];
     subscribe(this);
   }
 
@@ -41,10 +42,14 @@ export class BloodBar {
     const g = this.ctx;
     g.clearRect(0, 0, w, h);
 
+    // loop restart (or a big jump back while playing): the blood falls out of the bar
+    // and it starts over from empty, instead of draining backwards
+    const fallNow = !reduceMotion && this.playing && this.target < this.level - 0.3;
+
     // ease toward the target: tight when following playback, softer for big moves
     const before = this.level;
     const diff = this.target - this.level;
-    if (reduceMotion) this.level = this.target;
+    if (reduceMotion || fallNow) this.level = fallNow ? before : this.target;
     else {
       const big = Math.min(1, Math.abs(diff) / 0.2);
       const tau = 0.05 + big * (diff < 0 ? 0.28 : 0.2);
@@ -58,7 +63,7 @@ export class BloodBar {
     const speed = (this.level - before) / Math.max(dt, 1e-3);
     this.speed += (speed - this.speed) * Math.min(1, dt * 10);
 
-    const th = 9, top = Math.round((h - th) / 2);
+    const th = 9, top = 4; // tank sits at the top; the canvas runs taller so pixels can fall
     const x0 = 1, x1 = Math.floor(w) - 1;
     const cols = Math.floor((x1 - x0) / PX), rows = Math.floor(th / PX);
     const front = level * cols; // in pixel columns (fractional)
@@ -83,6 +88,15 @@ export class BloodBar {
           col = [col[0] * (1 + n * 0.2), col[1] * (1 + n * 0.28), col[2] * (1 + n * 0.28)];
           if (yCover < 1 || ry === Math.floor(surf) + 1) col = mix(col, hotC, 0.3); // glossy skin
           if (this.playing && edge - cx < 2) col = mix(col, hotC, 0.3 * (1 - (edge - cx) / 2)); // warm front
+          if (fallNow) {
+            this.falling.push({
+              x: x0 + cx * PX, y: top + ry * PX, a,
+              c: `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`,
+              vx: (Math.random() - 0.5) * 8, vy: Math.random() * 12,
+              wait: Math.random() * 0.12 + (ry / rows) * 0.04, life: 1,
+            });
+            continue;
+          }
           g.globalAlpha = a;
           g.fillStyle = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
           g.fillRect(x0 + cx * PX, top + ry * PX, PX, PX);
@@ -90,6 +104,23 @@ export class BloodBar {
       }
       g.globalAlpha = 1;
     }
+    if (fallNow) { this.level = 0; this.bubbles.length = 0; }
+
+    // falling blood: gravity, a little scatter, fading as it drops away
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const f = this.falling[i];
+      if (f.wait > 0) { f.wait -= dt; } else {
+        f.vy += 520 * dt;
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        f.life -= dt * 1.6;
+      }
+      if (f.life <= 0 || f.y > h) { this.falling.splice(i, 1); continue; }
+      g.globalAlpha = f.a * Math.min(1, f.life * 1.3);
+      g.fillStyle = f.c;
+      g.fillRect(Math.round(f.x / PX) * PX, Math.round(f.y / PX) * PX, PX, PX);
+    }
+    g.globalAlpha = 1;
 
     if (reduceMotion) return;
 

@@ -41,7 +41,11 @@ export const ICONS = {
 };
 
 export class PixelText {
-  constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1 } = {}) {
+  constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
+    family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal' } = {}) {
+    this.family = family;
+    this.fontStyle = style;
+    this.tight = tight; // crop to the glyphs' real height (display fonts) instead of a fixed line
     this.host = host;
     this.cell = cell;
     this.glyph = glyph;
@@ -66,7 +70,12 @@ export class PixelText {
     host.classList.add('pix-host');
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'pix-canvas';
-    this.canvas.style.inset = `${-pad}px`;
+    // a canvas doesn't stretch to `inset` like a div (it keeps its 300x150 default),
+    // so size it explicitly: the host's box plus room on every side for scattered pixels
+    Object.assign(this.canvas.style, {
+      left: `${-pad}px`, top: `${-pad}px`,
+      width: `calc(100% + ${pad * 2}px)`, height: `calc(100% + ${pad * 2}px)`,
+    });
     host.appendChild(this.canvas);
     this.ctx = this.canvas.getContext('2d');
 
@@ -74,6 +83,11 @@ export class PixelText {
     target.addEventListener('pointermove', (e) => this.point(e));
     target.addEventListener('pointerdown', (e) => this.point(e));
     target.addEventListener('pointerleave', () => { this.mouse.x = this.mouse.y = -1e4; });
+    // don't animate pixels that are off screen
+    this.visible = true;
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; }, { rootMargin: '120px' }).observe(host);
+    }
     subscribe(this);
   }
 
@@ -86,41 +100,47 @@ export class PixelText {
   rasterize(text) {
     const c = document.createElement('canvas');
     const g = c.getContext('2d', { willReadFrequently: true });
-    const font = `${this.weight} ${this.glyph}px "JetBrains Mono Variable", ui-monospace, monospace`;
+    const font = `${this.fontStyle} ${this.weight} ${this.glyph}px ${this.family}`;
     g.font = font;
-    const w = Math.ceil(g.measureText(text).width) + 4;
-    const h = Math.ceil(this.glyph * 1.4) + 4;
+    // generous margins: display fonts often draw past their reported width / height
+    const m = Math.ceil(this.glyph * 0.5);
+    const w = Math.ceil(g.measureText(text).width) + m * 2;
+    const h = Math.ceil(this.glyph * 1.6) + m * 2;
     c.width = w;
     c.height = h;
     g.font = font;
     g.textBaseline = 'top';
     g.fillStyle = '#fff';
-    g.fillText(text, 2, 2);
+    g.fillText(text, m, m);
     const d = g.getImageData(0, 0, w, h).data;
     const pts = [];
-    let minX = w, maxX = 0;
+    let minX = w, maxX = 0, minY = h, maxY = 0;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         if (d[(y * w + x) * 4 + 3] > 110) {
           pts.push([x, y]);
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
         }
       }
     }
-    // constant line height so changing digits don't jump
-    const top = 2 + Math.round(this.glyph * 0.12);
+    // mono text keeps a constant line height so changing digits don't jump;
+    // display fonts crop to the glyphs' real extent
+    const top = this.tight ? minY : m + Math.round(this.glyph * 0.12);
     return {
       pts: pts.map(([x, y]) => [x - minX, y - top]),
       cols: pts.length ? maxX - minX + 1 : 0,
-      rows: Math.round(this.glyph * 1.05),
+      rows: this.tight ? maxY - minY + 1 : Math.round(this.glyph * 1.05),
     };
   }
 
   async setText(text) {
     if (text === this.key) return;
     this.key = text;
-    if (document.fonts?.ready) await document.fonts.ready;
+    // make sure the face is actually loaded before reading its pixels
+    try { await document.fonts.load(`${this.fontStyle} ${this.weight} ${this.glyph}px ${this.family}`, text); } catch {}
     if (text !== this.key) return;
     const { pts, cols, rows } = this.rasterize(text);
     this.setPoints(pts, cols, rows);
@@ -191,6 +211,7 @@ export class PixelText {
   }
 
   frame(dt, t) {
+    if (!this.visible) return;
     const { w, h } = fit(this.canvas, this.ctx);
     const g = this.ctx;
     g.clearRect(0, 0, w, h);

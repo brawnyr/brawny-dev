@@ -34,7 +34,11 @@ export function startPlayer(root) {
   for (const b of listButtons) {
     const host = b.querySelector('[data-pix]');
     if (!host) continue;
-    const p = new PixelText(host, { cell: 2, glyph: 28, pad: 70, bleed: true, idleWarm: 0 });
+    // Kode Mono: sharp, coded monospace, broken into fine kinetic pixels
+    const p = new PixelText(host, {
+      cell: 2, glyph: 46, weight: 600, pad: 80, bleed: true, idleWarm: 0,
+      family: '"Kode Mono Variable", monospace', tight: true,
+    });
     p.setText(host.dataset.pix);
     listPix.set(b.dataset.trackId, p);
   }
