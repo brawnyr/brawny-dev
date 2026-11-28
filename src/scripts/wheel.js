@@ -71,20 +71,38 @@ export function startWheel(root) {
     if (i >= 0) goTo(i);
   });
 
+  // keep the wheel itself on whole pixels (CSS centering can land on .5px and blur it)
+  function place() {
+    const w = Math.round(Math.min(760, window.innerWidth * 0.94));
+    root.style.width = `${w}px`;
+    root.style.left = `${Math.round((window.innerWidth - w) / 2)}px`;
+  }
+  place();
+  window.addEventListener('resize', place);
+
   let lastT = performance.now();
   function frame(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000);
     lastT = now;
     pos = reduce ? target : pos + (target - pos) * (1 - Math.exp(-dt / 0.11));
+    if (Math.abs(target - pos) < 0.002) pos = target;
     const R = radius();
+    const cx = Math.round(root.clientWidth / 2), cy = Math.round(root.clientHeight / 2);
     items.forEach((li, i) => {
       const d = i - pos;
       const ad = Math.abs(d);
       if (ad > 2.4) { li.style.visibility = 'hidden'; return; }
       li.style.visibility = '';
-      const a = d * STEP;
-      const x = Math.sin(a) * R, z = (Math.cos(a) - 1) * R;
-      li.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, 0, ${z.toFixed(1)}px) rotateY(${(-a).toFixed(3)}rad)`;
+      // top-left corner that centers the title, on whole pixels
+      const ox = cx - Math.round(li.offsetWidth / 2), oy = cy - Math.round(li.offsetHeight / 2);
+      if (ad === 0) {
+        // settled at the front: a plain flat placement, no 3D resampling = crisp pixels
+        li.style.transform = `translate(${ox}px, ${oy}px)`;
+      } else {
+        const a = d * STEP;
+        const x = Math.sin(a) * R, z = (Math.cos(a) - 1) * R;
+        li.style.transform = `translate(${ox}px, ${oy}px) translate3d(${x.toFixed(1)}px, 0, ${z.toFixed(1)}px) rotateY(${(-a).toFixed(3)}rad)`;
+      }
       li.style.opacity = clamp(1 - ad * 0.42, 0, 1).toFixed(3);
       li.style.zIndex = String(100 - Math.round(ad * 10));
       li.classList.toggle('front', ad < 0.5);
