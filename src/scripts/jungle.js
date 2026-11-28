@@ -1,6 +1,11 @@
-// The technical jungle: vines grow in from both edges toward the center.
-// Organic stems that sometimes snap into 45° circuit traces with solder pads,
-// leaves, flowers, and data pulses running along the vines.
+// The jungle, made of fine kinetic pixels.
+//
+// Vines grow in from both edges toward the center (organic stems that sometimes snap
+// into 45° circuit traces, thorns, blade leaves). Every frame the geometry is drawn into
+// a tiny hidden grid, one texel per pixel-cell; each lit cell becomes one fine pixel on
+// screen. Idle, everything burns hot ice blue; while music plays it dissolves into fire
+// red. The cursor scatters the pixels, and embers / frost glints drift off the branches.
+// (The earlier rose + vein version lives in ./archive/jungle-roses-veins.js.)
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -13,38 +18,48 @@ const angDiff = (a, b) => {
   return d;
 };
 
-const COLORS = {
-  stem: ['#4d5e26', '#5f6f2c', '#6f7a34', '#3f5a2a', '#5a4a2c'],
-  stemBack: ['#2a3018', '#2f2a1a', '#262c17', '#33261a'],
-  leaf: ['#5b6b2e', '#7a8a3a', '#3f5a2a', '#8f9a52', '#6b7f3a', '#9c8a3c', '#4f6b34'],
-  leafBack: ['#2c3519', '#343a1d', '#2a2f1a', '#3a3420'],
-  flowers: [
-    { petal: '#f2c230', inner: '#e0a21e', core: '#6e2a10' }, // bright yellow
-    { petal: '#f2c230', inner: '#e8b52a', core: '#3b1a0a' },
-    { petal: '#9e1f1f', inner: '#6e1212', core: '#f2c230' }, // blood red
-    { petal: '#7a1818', inner: '#4f0d0d', core: '#e9a23b' },
-    { petal: '#6c2f73', inner: '#4a1d52', core: '#e9b949' }, // purple
-    { petal: '#8a4b9a', inner: '#5e2a6a', core: '#f2c230' },
-    { petal: '#c4572a', inner: '#8a3418', core: '#2a1608' }, // clay orange
-  ],
-  pad: '#c98a2b',
-  trace: 'rgba(214, 150, 66, 0.85)',
-  pulse: ['#f6d36b', '#ff9a4a', '#d07bd8', '#b8e07a'],
-  spore: ['#f2c230', '#d9e07a', '#e9a23b', '#c58fd6', '#ecdfc4'],
+// kinds of lit cell, encoded by the colour they're drawn with in the hidden grid
+const STEM = 0, LEAF = 1, BACK = 2;
+const INK = ['rgb(255,0,0)', 'rgb(0,255,0)', 'rgb(0,0,255)'];
+
+// [kind][variant] = [r, g, b]
+const ICE = [
+  [[40, 120, 255], [64, 156, 255], [30, 96, 235]], // stems: deep electric blue
+  [[120, 214, 255], [90, 196, 255], [178, 238, 255]], // leaves: bright ice
+  [[36, 84, 190], [44, 100, 210], [30, 70, 170]], // back layer
+];
+const FIRE = [
+  [[210, 24, 30], [232, 56, 22], [176, 14, 26]], // stems: blood red
+  [[255, 122, 40], [255, 168, 60], [255, 92, 32]], // leaves: flame
+  [[150, 16, 24], [170, 30, 20], [130, 10, 22]], // back layer
+];
+const BACK_DIM = 0.45;
+
+// stable per-cell noise in 0..1
+const hash = (x, y) => {
+  let h = (x * 374761393 + y * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
 export function startJungle(canvas) {
-  const ctx = canvas.getContext('2d');
+  const out = canvas.getContext('2d');
+  const grid = document.createElement('canvas');
+  const ctx = grid.getContext('2d', { willReadFrequently: true });
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const host = canvas.parentElement;
 
-  let W = 0, H = 0, dpr = 1;
+  let W = 0, H = 0, dpr = 1, CELL = 3, DOT = 2, GW = 0, GH = 0, S = 1 / 3;
+  let img = null, px32 = null, lit = new Int32Array(0);
   let roots = [];
-  let flat = [];
-  let pulses = [];
-  let spores = [];
+  const embers = [];
   const t0 = performance.now();
-  let lastPulse = 0, lastRegrow = 0;
+  let lastRegrow = 0;
   const mouse = { x: -9999, y: -9999, tx: -9999, ty: -9999, nx: 0, ny: 0, tnx: 0, tny: 0 };
+
+  // global mode: 0 = idle ice, 1 = playing fire
+  let heat = 0, heatTarget = 0;
+  document.addEventListener('brawny:playing', (e) => { heatTarget = e.detail.on ? 1 : 0; });
 
   const now = () => (reduce ? 1e5 : (performance.now() - t0) / 1000);
   const reach = () => (W < 700 ? 0.22 : W < 1100 ? 0.3 : 0.35);
@@ -58,32 +73,27 @@ export function startJungle(canvas) {
     const speed = rand(26, 44); // points per second
     const maxIn = W * reach() * (depth ? rand(0.65, 1.05) : rand(0.6, 1.1));
     const n = Math.floor(o.length / step);
-    const v = {
-      side, depth, gen, speed, delay: o.delay,
-      color: pick(depth ? COLORS.stem : COLORS.stemBack),
-      pts: [], deco: [], children: [], alpha: 1, dying: 0,
-    };
+    const v = { side, depth, gen, speed, delay: o.delay, pts: [], deco: [], children: [], alpha: 1, dying: 0 };
     let h = o.heading, circuit = 0, leafSide = Math.random() < 0.5 ? 1 : -1;
     const phase = rand(0, TAU);
 
     for (let i = 0; i < n; i++) {
       const t = i / n;
-      const w = Math.max(0.8, o.width * Math.pow(1 - t, 0.75));
-      v.pts.push({ x, y, w, h, c: circuit > 0 });
+      const w = Math.max(1, o.width * Math.pow(1 - t, 0.75));
+      v.pts.push({ x, y, w, h });
 
       if (i > 3) {
-        if (circuit <= 0 && Math.random() < (depth ? 0.34 : 0.26)) {
+        if (i % 3 === 0 && Math.random() < 0.5) {
+          v.deco.push({ i, type: 'thorn', side: Math.random() < 0.5 ? 1 : -1, size: rand(2.6, 5) * (0.6 + w / 7) });
+        }
+        if (circuit <= 0 && Math.random() < (depth ? 0.3 : 0.24)) {
           v.deco.push({
             i, type: 'leaf', side: leafSide,
-            size: rand(7, 19) * (depth ? 1 : 1.1) * (1 - t * 0.35) * (gen ? 0.85 : 1),
-            ratio: rand(0.28, 0.5),
-            color: pick(depth ? COLORS.leaf : COLORS.leafBack),
-            tilt: rand(0.6, 1.25), phase: rand(0, TAU),
+            size: rand(8, 20) * (depth ? 1 : 1.1) * (1 - t * 0.35) * (gen ? 0.85 : 1),
+            ratio: rand(0.18, 0.32),
+            tilt: rand(0.5, 1.1), phase: rand(0, TAU),
           });
           leafSide *= -1;
-        }
-        if (depth && Math.random() < 0.008 + t * 0.018) {
-          v.deco.push(makeFlower(i, rand(5, 9)));
         }
         if (gen < 2 && i > 8 && i < n - 12 && Math.random() < 0.028) {
           const bh = h + (Math.random() < 0.5 ? -1 : 1) * rand(0.55, 1.1);
@@ -96,11 +106,8 @@ export function startJungle(canvas) {
         }
       }
 
-      // steering
-      if (circuit > 0) {
-        circuit--;
-        if (circuit === 0) v.deco.push({ i, type: 'pad', glow: 0 });
-      } else {
+      if (circuit > 0) circuit--;
+      else {
         h += rand(-0.17, 0.17) + Math.sin(i * 0.13 + phase) * 0.05;
         if (i > 6 && Math.random() < 0.03) {
           // snap into a circuit trace on the 45° grid
@@ -108,7 +115,6 @@ export function startJungle(canvas) {
           rel = clamp(rel, -Math.PI / 2, Math.PI / 2);
           h = inward + rel;
           circuit = rand(6, 18) | 0;
-          v.deco.push({ i, type: 'pad', glow: 0 });
         }
         const dev = angDiff(h, inward);
         if (Math.abs(dev) > 1.2) h = inward + Math.sign(dev) * 1.2;
@@ -119,23 +125,7 @@ export function startJungle(canvas) {
       const inDist = side === 'L' ? x : W - x;
       if (inDist > maxIn || y < -60 || y > H + 60) break;
     }
-
-    const last = v.pts.length - 1;
-    if (last > 4) {
-      if (depth && Math.random() < 0.55) v.deco.push(makeFlower(last, rand(8, 14)));
-      else if (Math.random() < 0.5) v.deco.push({ i: last, type: 'pad', glow: 0 });
-    }
     return v;
-  }
-
-  function makeFlower(i, size) {
-    return {
-      i, type: 'flower', size,
-      petals: pick([5, 5, 6, 4, 7]),
-      col: pick(COLORS.flowers),
-      rot: rand(0, TAU), spin: rand(-0.06, 0.06),
-      phase: rand(0, TAU), glow: 0,
-    };
   }
 
   function makeRoot(side, y, depth, delay) {
@@ -153,12 +143,6 @@ export function startJungle(canvas) {
     });
   }
 
-  function flatten() {
-    flat = [];
-    const walk = (v) => { flat.push(v); v.children.forEach(walk); };
-    roots.forEach(walk);
-  }
-
   function build(grown) {
     roots = [];
     const t = now();
@@ -172,62 +156,26 @@ export function startJungle(canvas) {
         }
       }
     }
-    flatten();
-    pulses = [];
-    spores = Array.from({ length: Math.round(clamp(W * H / 26000, 20, 70)) }, makeSpore);
   }
 
-  function makeSpore() {
-    const left = Math.random() < 0.5;
-    const span = W * reach() * 1.1;
-    return {
-      x: left ? rand(0, span) : W - rand(0, span),
-      y: rand(0, H),
-      vx: rand(-4, 4), vy: rand(-8, -2),
-      r: rand(0.6, 2),
-      color: pick(COLORS.spore),
-      phase: rand(0, TAU), freq: rand(0.6, 2),
-    };
-  }
-
-  // ---------- motion field ----------
+  // ---------- motion field: wind and a slow breath ----------
   let sx = 0, sy = 0;
   function sway(x, y, t, side) {
     const inDist = side === 'L' ? x : W - x;
     const f = Math.pow(clamp(inDist / (W * reach()), 0, 1), 1.4);
     sx = (Math.sin(t * 0.55 + y * 0.008) * 9 + Math.sin(t * 1.3 + x * 0.02) * 2.5) * f;
     sy = Math.cos(t * 0.45 + x * 0.01) * 6 * f;
-    const mx = x - mouse.x, my = y - mouse.y;
-    const d2 = mx * mx + my * my;
-    if (d2 < 25600) {
-      const d = Math.sqrt(d2) || 1;
-      const p = (1 - d / 160) ** 2 * 28 * (0.3 + f);
-      sx += (mx / d) * p;
-      sy += (my / d) * p;
-    }
+    const breath = Math.sin(t * TAU * 0.11);
+    sx += (side === 'L' ? 1 : -1) * breath * 5 * f;
+    sy += ((y - H * 0.5) / H) * breath * 6 * f;
   }
 
-  // ---------- drawing ----------
-  function computePositions(v, t, n) {
-    if (!v.P || v.P.length < v.pts.length * 2) v.P = new Float32Array(v.pts.length * 2);
-    const P = v.P;
-    const still = reduce;
-    for (let i = 0; i < n; i++) {
-      const p = v.pts[i];
-      if (still) { P[2 * i] = p.x; P[2 * i + 1] = p.y; continue; }
-      sway(p.x, p.y, t, v.side);
-      P[2 * i] = p.x + sx;
-      P[2 * i + 1] = p.y + sy;
-    }
-  }
-
-  function setXf(ox, oy, x, y, a) {
-    const c = Math.cos(a) * dpr, s = Math.sin(a) * dpr;
-    ctx.setTransform(c, s, -s, c, (x + ox) * dpr, (y + oy) * dpr);
-  }
-  function baseXf(ox, oy) {
-    ctx.setTransform(dpr, 0, 0, dpr, ox * dpr, oy * dpr);
-  }
+  // ---------- drawing vines into the hidden grid ----------
+  const setXf = (ox, oy, x, y, a) => {
+    const c = Math.cos(a) * S, s = Math.sin(a) * S;
+    ctx.setTransform(c, s, -s, c, (x + ox) * S, (y + oy) * S);
+  };
+  const baseXf = (ox, oy) => ctx.setTransform(S, 0, 0, S, ox * S, oy * S);
 
   function drawVine(v, t, ox, oy, parentAlpha) {
     const prog = (t - v.delay) * v.speed;
@@ -235,17 +183,27 @@ export function startJungle(canvas) {
     const total = v.pts.length;
     const whole = Math.min(total, Math.floor(prog) + 1);
     v.grown = prog >= total - 1;
-    computePositions(v, t, Math.min(total, whole + 1));
+    const n = Math.min(total, whole + 1);
+    if (!v.P || v.P.length < total * 2) v.P = new Float32Array(total * 2);
     const P = v.P;
+    for (let i = 0; i < n; i++) {
+      const p = v.pts[i];
+      if (reduce) { P[2 * i] = p.x; P[2 * i + 1] = p.y; continue; }
+      sway(p.x, p.y, t, v.side);
+      P[2 * i] = p.x + sx;
+      P[2 * i + 1] = p.y + sy;
+    }
     const alpha = parentAlpha * v.alpha;
     if (alpha <= 0.01) return;
-    ctx.globalAlpha = alpha * (v.depth ? 1 : 0.75);
+    ctx.globalAlpha = alpha;
+    const ink = v.depth ? INK[STEM] : INK[BACK];
     baseXf(ox, oy);
 
-    // stem — chunks of constant width for a taper
-    ctx.strokeStyle = v.color;
+    // stem, in chunks of constant width for a taper; never thinner than a pixel cell
+    ctx.strokeStyle = ink;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    const minW = (CELL / dpr) * 0.9;
     const frac = prog - Math.floor(prog);
     for (let i = 0; i < whole - 1; i += 3) {
       const end = Math.min(i + 3, whole - 1);
@@ -253,193 +211,52 @@ export function startJungle(canvas) {
       ctx.moveTo(P[2 * i], P[2 * i + 1]);
       for (let k = i + 1; k <= end; k++) ctx.lineTo(P[2 * k], P[2 * k + 1]);
       if (end === whole - 1 && whole < total) {
-        // smoothly growing tip
         const ax = P[2 * end], ay = P[2 * end + 1];
         ctx.lineTo(ax + (P[2 * end + 2] - ax) * frac, ay + (P[2 * end + 3] - ay) * frac);
       }
-      ctx.lineWidth = v.pts[i].w;
+      ctx.lineWidth = Math.max(v.pts[i].w, minW);
       ctx.stroke();
     }
 
-    // copper overlay on circuit sections
-    if (v.depth) {
-      ctx.strokeStyle = COLORS.trace;
-      ctx.lineWidth = 1;
-      let open = false;
-      ctx.beginPath();
-      for (let i = 1; i < whole; i++) {
-        if (v.pts[i].c && v.pts[i - 1].c) {
-          if (!open) { ctx.moveTo(P[2 * i - 2], P[2 * i - 1]); open = true; }
-          ctx.lineTo(P[2 * i], P[2 * i + 1]);
-        } else open = false;
-      }
-      ctx.stroke();
-    }
-
-    // leaves + pads
     for (const d of v.deco) {
-      if (d.type === 'flower' || d.i >= prog) continue;
-      const x = P[2 * d.i], y = P[2 * d.i + 1];
+      if (d.i >= prog) continue;
+      const x = P[2 * d.i], y = P[2 * d.i + 1], hd = v.pts[d.i].h;
       if (d.type === 'leaf') {
-        const g = clamp((prog - d.i) / 14, 0, 1);
-        const a = v.pts[d.i].h + d.side * d.tilt + (reduce ? 0 : Math.sin(t * 1.2 + d.phase) * 0.14);
-        drawLeaf(ox, oy, x, y, a, d.size * g, d.ratio, d.color);
-      } else if (d.type === 'pad') {
+        const s = d.size * clamp((prog - d.i) / 14, 0, 1);
+        if (s < 0.5) continue;
+        const a = hd + d.side * d.tilt + (reduce ? 0 : Math.sin(t * 1.2 + d.phase) * 0.14);
+        setXf(ox, oy, x, y, a);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(s * 0.5, -s * d.ratio * 1.6, s * 1.9, 0);
+        ctx.quadraticCurveTo(s * 0.5, s * d.ratio * 1.6, 0, 0);
+        ctx.fillStyle = v.depth ? INK[LEAF] : INK[BACK];
+        ctx.fill();
+      } else {
+        // thorn: sharp, leaning back toward the root
+        const a = hd + d.side * (Math.PI / 2 + 0.5), s = d.size, w = v.pts[d.i].w;
+        const nx = Math.cos(a), ny = Math.sin(a), bx = Math.cos(hd) * s * 0.4, by = Math.sin(hd) * s * 0.4;
+        const ex = x + nx * w * 0.4, ey = y + ny * w * 0.4;
         baseXf(ox, oy);
-        drawPad(x, y, d, v.depth);
+        ctx.beginPath();
+        ctx.moveTo(ex - bx, ey - by);
+        ctx.lineTo(ex + nx * s * 1.5, ey + ny * s * 1.5);
+        ctx.lineTo(ex + bx, ey + by);
+        ctx.closePath();
+        ctx.fillStyle = ink;
+        ctx.fill();
       }
     }
     baseXf(ox, oy);
-
     for (const c of v.children) drawVine(c, t, ox, oy, alpha);
-
-    // flowers on top
-    ctx.globalAlpha = alpha;
-    for (const d of v.deco) {
-      if (d.type !== 'flower' || d.i >= prog) continue;
-      const g = clamp((prog - d.i) / 22, 0, 1);
-      drawFlower(P[2 * d.i], P[2 * d.i + 1], d, g, t);
-    }
-  }
-
-  function drawLeaf(ox, oy, x, y, a, s, ratio, color) {
-    if (s < 0.5) return;
-    setXf(ox, oy, x, y, a);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(s * 0.6, -s * ratio * 1.4, s * 1.7, 0);
-    ctx.quadraticCurveTo(s * 0.6, s * ratio * 1.4, 0, 0);
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(s * 0.1, 0);
-    ctx.lineTo(s * 1.45, 0);
-    ctx.strokeStyle = 'rgba(18, 13, 9, 0.35)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-  }
-
-  function drawPad(x, y, d, depth) {
-    const r = depth ? 3.4 : 2.6;
-    if (d.glow > 0.02) {
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r * 5);
-      g.addColorStop(0, `rgba(246, 211, 107, ${0.6 * d.glow})`);
-      g.addColorStop(1, 'rgba(246, 211, 107, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(x, y, r * 5, 0, TAU); ctx.fill();
-    }
-    ctx.fillStyle = depth ? COLORS.pad : '#5e4320';
-    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#120d09';
-    ctx.beginPath(); ctx.arc(x, y, r * 0.42, 0, TAU); ctx.fill();
-  }
-
-  function drawFlower(x, y, f, grow, t) {
-    const s = f.size * grow * (reduce ? 1 : 1 + 0.06 * Math.sin(t * 1.4 + f.phase));
-    if (s < 0.4) return;
-    if (f.glow > 0.02) {
-      const g = ctx.createRadialGradient(x, y, 0, x, y, s * 4);
-      g.addColorStop(0, hexA(f.col.petal, 0.55 * f.glow));
-      g.addColorStop(1, hexA(f.col.petal, 0));
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(x, y, s * 4, 0, TAU); ctx.fill();
-    }
-    const rot = f.rot + (reduce ? 0 : t * f.spin);
-    const step = TAU / f.petals;
-    ctx.fillStyle = f.col.petal;
-    for (let k = 0; k < f.petals; k++) {
-      const a = rot + k * step;
-      ctx.beginPath();
-      ctx.ellipse(x + Math.cos(a) * s * 0.72, y + Math.sin(a) * s * 0.72, s * 0.72, s * 0.38, a, 0, TAU);
-      ctx.fill();
-    }
-    ctx.fillStyle = f.col.inner;
-    for (let k = 0; k < f.petals; k++) {
-      const a = rot + (k + 0.5) * step;
-      ctx.beginPath();
-      ctx.ellipse(x + Math.cos(a) * s * 0.38, y + Math.sin(a) * s * 0.38, s * 0.4, s * 0.2, a, 0, TAU);
-      ctx.fill();
-    }
-    ctx.fillStyle = f.col.core;
-    ctx.beginPath(); ctx.arc(x, y, s * 0.3, 0, TAU); ctx.fill();
-  }
-
-  const hexCache = new Map();
-  function hexA(hex, a) {
-    let rgb = hexCache.get(hex);
-    if (!rgb) {
-      const n = parseInt(hex.slice(1), 16);
-      rgb = `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
-      hexCache.set(hex, rgb);
-    }
-    return `rgba(${rgb}, ${a})`;
-  }
-
-  // ---------- pulses (data running along the vines) ----------
-  function spawnPulse() {
-    const candidates = flat.filter((v) => v.depth && v.grown && v.alpha > 0.9 && v.pts.length > 20);
-    if (!candidates.length) return;
-    const v = pick(candidates);
-    pulses.push({ v, pos: 0, speed: rand(28, 52), color: pick(COLORS.pulse) });
-  }
-
-  function drawPulses(dt, ox, oy) {
-    baseXf(ox, oy);
-    ctx.globalCompositeOperation = 'lighter';
-    for (let k = pulses.length - 1; k >= 0; k--) {
-      const p = pulses[k];
-      const prev = p.pos;
-      p.pos += p.speed * dt;
-      const v = p.v;
-      const last = v.pts.length - 1;
-      for (const d of v.deco) {
-        if (d.i > prev && d.i <= p.pos && (d.type === 'pad' || d.type === 'flower')) d.glow = 1;
-      }
-      if (p.pos >= last || !v.P) { pulses.splice(k, 1); continue; }
-      const i = Math.floor(p.pos), f = p.pos - i;
-      const x = v.P[2 * i] + (v.P[2 * i + 2] - v.P[2 * i]) * f;
-      const y = v.P[2 * i + 1] + (v.P[2 * i + 3] - v.P[2 * i + 1]) * f;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, 12);
-      g.addColorStop(0, hexA(p.color, 0.9 * v.alpha));
-      g.addColorStop(1, hexA(p.color, 0));
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(x, y, 12, 0, TAU); ctx.fill();
-    }
-    ctx.globalCompositeOperation = 'source-over';
-  }
-
-  function decayGlow(dt) {
-    const k = Math.pow(0.12, dt);
-    for (const v of flat) for (const d of v.deco) if (d.glow) d.glow *= k;
-  }
-
-  function drawSpores(t, dt) {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    for (const s of spores) {
-      if (!reduce) {
-        s.x += (s.vx + Math.sin(t * 0.7 + s.phase) * 6) * dt;
-        s.y += s.vy * dt;
-        if (s.y < -10) { Object.assign(s, makeSpore()); s.y = H + 10; }
-      }
-      const a = 0.15 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.freq + s.phase));
-      ctx.globalAlpha = a;
-      ctx.fillStyle = s.color;
-      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, TAU); ctx.fill();
-    }
-    ctx.globalAlpha = 1;
   }
 
   // ---------- lifecycle ----------
   function regrowOne(t) {
     const candidates = roots.filter((r) => !r.dying && r.grown);
-    if (!candidates.length) return;
-    const r = pick(candidates);
-    r.dying = t;
+    if (candidates.length) pick(candidates).dying = t;
   }
-
   function updateDying(t) {
-    let changed = false;
     for (let k = 0; k < roots.length; k++) {
       const r = roots[k];
       if (!r.dying) continue;
@@ -447,59 +264,157 @@ export function startJungle(canvas) {
       if (r.alpha <= 0) {
         const y = clamp(r.pts[0].y + rand(-40, 40), 0, H);
         roots[k] = makeRoot(r.side, y, r.depth, t + rand(0, 1));
-        changed = true;
       }
-    }
-    if (changed) {
-      flatten();
-      pulses = pulses.filter((p) => flat.includes(p.v));
     }
   }
 
+  // ---------- pixels ----------
+  function put(x, y, r, g, b, a) {
+    x |= 0; y |= 0;
+    if (x < 0 || y < 0 || x + DOT > img.width || y + DOT > img.height) return;
+    const c = ((a & 255) << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255);
+    const w = img.width;
+    for (let dy = 0; dy < DOT; dy++) {
+      const row = (y + dy) * w + x;
+      for (let dx = 0; dx < DOT; dx++) px32[row + dx] = c;
+    }
+  }
+
+  function renderPixels(t, dt) {
+    const data = ctx.getImageData(0, 0, GW, GH).data;
+    px32.fill(0);
+    const m = heat;
+    const flickSpeed = 1.6 + m * 6;
+    const R = 80 * dpr, R2 = R * R, PUSH = 18 * dpr;
+    const mx = mouse.x * dpr, my = mouse.y * dpr;
+    let nLit = 0;
+
+    for (let cy = 0; cy < GH; cy++) {
+      for (let cx = 0; cx < GW; cx++) {
+        const i = (cy * GW + cx) << 2;
+        const a = data[i + 3];
+        if (a < 34) continue;
+        const r0 = data[i], g0 = data[i + 1], b0 = data[i + 2];
+        const kind = g0 > r0 && g0 > b0 ? LEAF : r0 >= b0 ? STEM : BACK;
+        const hsh = hash(cx, cy);
+        let x = cx * CELL, y = cy * CELL;
+
+        // cursor scatters the pixels; scattered ones cool off and glint
+        let push = 0;
+        const ddx = x - mx, ddy = y - my, d2 = ddx * ddx + ddy * ddy;
+        if (d2 < R2) {
+          const d = Math.sqrt(d2) || 1;
+          push = (1 - d / R) ** 2;
+          x += (ddx / d) * push * PUSH;
+          y += (ddy / d) * push * PUSH;
+        }
+        if (!reduce) { x += Math.sin(t * 0.9 + hsh * 50) * 0.6 * dpr; y += Math.cos(t * 0.7 + hsh * 70) * 0.6 * dpr; }
+
+        // ice → fire, dissolving cell by cell
+        const mix = clamp(m * 1.6 - hsh * 0.6 - push * 0.8, 0, 1);
+        const vi = (hsh * 3) | 0;
+        const ci = ICE[kind][vi], cf = FIRE[kind][vi];
+        let rr = ci[0] + (cf[0] - ci[0]) * mix;
+        let gg = ci[1] + (cf[1] - ci[1]) * mix;
+        let bb = ci[2] + (cf[2] - ci[2]) * mix;
+        let bright = reduce ? 1 : 0.8 + 0.2 * Math.sin(t * flickSpeed + hsh * 40);
+        if (kind === BACK) bright *= BACK_DIM;
+        if (push > 0.05) { const k = push * 0.7; rr += (235 - rr) * k; gg += (248 - gg) * k; bb += (255 - bb) * k; }
+        put(x, y, rr * bright, gg * bright, bb * bright, a * (0.55 + 0.45 * bright));
+        if (kind !== BACK && nLit < lit.length) lit[nLit++] = cy * GW + cx;
+      }
+    }
+
+    // embers rising in fire mode, frost glints drifting in ice mode
+    if (!reduce && nLit) {
+      let n = (14 + m * 40) * dt;
+      while (n > 0 && embers.length < 260) {
+        if (Math.random() < n) {
+          const c = lit[(Math.random() * nLit) | 0];
+          embers.push({
+            x: (c % GW) * CELL, y: ((c / GW) | 0) * CELL,
+            vx: (Math.random() - 0.5) * 14 * dpr,
+            vy: (m > 0.5 ? -(18 + Math.random() * 34) : 4 + Math.random() * 10) * dpr,
+            life: 1, fire: m > 0.5, ph: Math.random() * TAU,
+          });
+        }
+        n -= 1;
+      }
+    }
+    for (let k = embers.length - 1; k >= 0; k--) {
+      const e = embers[k];
+      e.life -= dt * (e.fire ? 0.9 : 0.6);
+      if (e.life <= 0) { embers.splice(k, 1); continue; }
+      e.x += (e.vx + Math.sin(t * 2 + e.ph) * 6 * dpr) * dt;
+      e.y += e.vy * dt;
+      const L = e.life;
+      if (e.fire) put(e.x, e.y, 255, 120 + 110 * L, 40 + 40 * L, 255 * L);
+      else {
+        const tw = 0.5 + 0.5 * Math.sin(t * 9 + e.ph);
+        put(e.x, e.y, 200 + 55 * tw, 236, 255, 255 * L * (0.4 + 0.6 * tw));
+      }
+    }
+
+    out.putImageData(img, 0, 0);
+  }
+
+  // ---------- frame ----------
   let lastT = now();
   function frame() {
+    step();
+    requestAnimationFrame(frame);
+  }
+  // dev only: time one full frame of work, e.g. __jungleFrame() in the console
+  if (import.meta.env?.DEV) window.__jungleFrame = () => { const s = performance.now(); step(); return performance.now() - s; };
+
+  function step() {
     const t = now();
-    const dt = Math.min(0.05, t - lastT);
+    const dt = Math.min(0.05, Math.max(0.001, t - lastT));
     lastT = t;
 
     mouse.x += (mouse.tx - mouse.x) * 0.12;
     mouse.y += (mouse.ty - mouse.y) * 0.12;
     mouse.nx += (mouse.tnx - mouse.nx) * 0.05;
     mouse.ny += (mouse.tny - mouse.ny) * 0.05;
+    heat = reduce ? heatTarget : heat + (heatTarget - heat) * (1 - Math.exp(-dt / (heatTarget > heat ? 0.45 : 0.8)));
+    host.classList.toggle('hot', heat > 0.5);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // back layer moves less than front layer: depth as the jungle comes at you
+    ctx.clearRect(0, 0, GW, GH);
     const bx = -mouse.nx * 5, by = -mouse.ny * 4;
     const fx = -mouse.nx * 16, fy = -mouse.ny * 10;
     for (const r of roots) if (!r.depth) drawVine(r, t, bx, by, 1);
-    drawSpores(t, dt);
     for (const r of roots) if (r.depth) drawVine(r, t, fx, fy, 1);
     ctx.globalAlpha = 1;
 
+    renderPixels(t, dt);
+
     if (!reduce) {
-      if (t - lastPulse > 0.32 && pulses.length < 22) { spawnPulse(); lastPulse = t; }
-      drawPulses(dt, fx, fy);
-      decayGlow(dt);
       if (t - lastRegrow > 9) { regrowOne(t); lastRegrow = t; }
       updateDying(t);
-      requestAnimationFrame(frame);
     }
   }
 
   function resize(grown) {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
     W = canvas.clientWidth;
     H = canvas.clientHeight;
+    CELL = Math.max(2, Math.round(2.5 * dpr)); // device px per pixel cell
+    DOT = CELL - 1; // a hairline gap between pixels
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
+    GW = Math.ceil(canvas.width / CELL);
+    GH = Math.ceil(canvas.height / CELL);
+    grid.width = GW;
+    grid.height = GH;
+    S = dpr / CELL; // CSS px → grid cells
+    img = out.createImageData(canvas.width, canvas.height);
+    px32 = new Uint32Array(img.data.buffer);
+    lit = new Int32Array(GW * GH);
     build(grown);
-    if (reduce) frame();
   }
 
-  let resizeTimer = 0;
-  let lastW = 0;
+  let resizeTimer = 0, lastW = 0;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
@@ -523,5 +438,5 @@ export function startJungle(canvas) {
 
   lastW = canvas.clientWidth;
   resize(false);
-  if (!reduce) requestAnimationFrame(frame);
+  requestAnimationFrame(frame);
 }

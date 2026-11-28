@@ -1,0 +1,275 @@
+// Kinetic pixels: a shape (rasterized text or an icon bitmap) where each lit cell is
+// a particle springing to its spot. Pixels at home burn hot (fire); pixels knocked
+// away cool to ice. Pointer scatters them and they re-form. Changing the shape makes
+// pixels fly from the old one into the new one. While "heat" is up (playing) they
+// flicker and throw embers; with `bleed`, pixels now and then drip down like blood
+// before springing back.
+
+import { subscribe, reduceMotion, fit } from './ticker.js';
+
+const FIRE = [[255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
+const ICE = [[120, 200, 255], [88, 168, 255], [176, 228, 255], [64, 140, 240]];
+const BLOOD = [176, 16, 30];
+const FROST_SHARE = 0.07; // a few pixels stay icy inside the fire
+
+const rgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+// ---- icon bitmaps (lists of [x, y] cells) ----
+function cells(w, h, test) {
+  const out = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (test(x, y)) out.push([x, y]);
+  return out;
+}
+const tri = (x, y, ox, oy, size, dir) => {
+  // right-pointing (dir 1) or left-pointing (dir -1) triangle in a size x size box
+  const dy = Math.abs(y - oy - (size - 1) / 2);
+  const len = (size - 1) / 2 - dy;
+  const lx = dir > 0 ? x - ox : ox + size - 1 - x;
+  return lx >= 0 && lx <= len * 1.7 && y >= oy && y < oy + size;
+};
+export const ICONS = {
+  play: (n = 15) => cells(n, n, (x, y) => tri(x, y, 2, 0, n, 1)),
+  pause: (n = 15) => cells(n, n, (x, y) => (x >= 2 && x <= 5) || (x >= 9 && x <= 12)),
+  prev: (n = 13) => cells(n, n, (x, y) => x <= 1 || tri(x, y, 2, 0, n, -1) && x >= 3),
+  next: (n = 13) => cells(n, n, (x, y) => x >= n - 2 || tri(x, y, 0, 0, n, 1) && x <= n - 4),
+  ring: (n = 31, inner = 15) => {
+    const c = (n - 1) / 2, r = c - 0.5;
+    const ring = cells(n, n, (x, y) => Math.abs(Math.hypot(x - c, y - c) - r) < 0.75);
+    return { ring, offset: Math.round(c - (inner - 1) / 2) };
+  },
+};
+
+export class PixelText {
+  constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1 } = {}) {
+    this.host = host;
+    this.cell = cell;
+    this.glyph = glyph;
+    this.pad = pad;
+    this.weight = weight;
+    this.bleed = bleed;
+    this.repel = repel;
+    this.embers = embers;
+    this.heat = 0; // 0 idle, 1 playing
+    // idleWarm < 1: the shape sits frozen (icy) when idle and ignites while playing,
+    // fire sweeping left to right; it cools back down when playback stops
+    this.idleWarm = idleWarm;
+    this.warm = idleWarm;
+    this.widthPx = 1;
+    this.parts = [];
+    this.dying = [];
+    this.key = null;
+    this.formed = false;
+    this.mouse = { x: -1e4, y: -1e4 };
+    this.em = cell * glyph; // overall scale of the shape in px
+
+    host.classList.add('pix-host');
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'pix-canvas';
+    this.canvas.style.inset = `${-pad}px`;
+    host.appendChild(this.canvas);
+    this.ctx = this.canvas.getContext('2d');
+
+    const target = host.closest('button') || host;
+    target.addEventListener('pointermove', (e) => this.point(e));
+    target.addEventListener('pointerdown', (e) => this.point(e));
+    target.addEventListener('pointerleave', () => { this.mouse.x = this.mouse.y = -1e4; });
+    subscribe(this);
+  }
+
+  point(e) {
+    const r = this.canvas.getBoundingClientRect();
+    this.mouse.x = e.clientX - r.left;
+    this.mouse.y = e.clientY - r.top;
+  }
+
+  rasterize(text) {
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d', { willReadFrequently: true });
+    const font = `${this.weight} ${this.glyph}px "JetBrains Mono Variable", ui-monospace, monospace`;
+    g.font = font;
+    const w = Math.ceil(g.measureText(text).width) + 4;
+    const h = Math.ceil(this.glyph * 1.4) + 4;
+    c.width = w;
+    c.height = h;
+    g.font = font;
+    g.textBaseline = 'top';
+    g.fillStyle = '#fff';
+    g.fillText(text, 2, 2);
+    const d = g.getImageData(0, 0, w, h).data;
+    const pts = [];
+    let minX = w, maxX = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (d[(y * w + x) * 4 + 3] > 110) {
+          pts.push([x, y]);
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+        }
+      }
+    }
+    // constant line height so changing digits don't jump
+    const top = 2 + Math.round(this.glyph * 0.12);
+    return {
+      pts: pts.map(([x, y]) => [x - minX, y - top]),
+      cols: pts.length ? maxX - minX + 1 : 0,
+      rows: Math.round(this.glyph * 1.05),
+    };
+  }
+
+  async setText(text) {
+    if (text === this.key) return;
+    this.key = text;
+    if (document.fonts?.ready) await document.fonts.ready;
+    if (text !== this.key) return;
+    const { pts, cols, rows } = this.rasterize(text);
+    this.setPoints(pts, cols, rows);
+  }
+
+  setShape(key, pts, cols, rows) {
+    if (key === this.key) return;
+    this.key = key;
+    this.setPoints(pts, cols, rows);
+  }
+
+  setPoints(pts, cols, rows) {
+    const c = this.cell, pad = this.pad;
+    this.host.style.width = `${cols * c}px`;
+    this.widthPx = Math.max(1, cols * c);
+    this.host.style.height = `${rows * c}px`;
+
+    const old = this.parts;
+    const used = new Uint8Array(old.length);
+    const reach = (this.em * 1.5) ** 2;
+    const next = [];
+    for (const [tx, ty] of pts) {
+      const hx = pad + tx * c, hy = pad + ty * c;
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < old.length; i++) {
+        if (used[i]) continue;
+        const dx = old[i].hx - hx, dy = old[i].hy - hy, dd = dx * dx + dy * dy;
+        if (dd < bd) { bd = dd; best = i; }
+      }
+      if (best >= 0 && bd < reach) {
+        used[best] = 1;
+        old[best].hx = hx;
+        old[best].hy = hy;
+        next.push(old[best]);
+      } else {
+        next.push(this.spawn(hx, hy));
+      }
+    }
+    // pixels with no place in the new shape scatter, freeze and fade
+    const kick = this.em / 55;
+    old.forEach((p, i) => {
+      if (used[i]) return;
+      p.life = 1;
+      p.vx += (Math.random() - 0.5) * 120 * kick;
+      p.vy += (-40 - Math.random() * 90) * kick;
+      this.dying.push(p);
+    });
+    this.parts = next;
+    this.formed = true;
+  }
+
+  spawn(hx, hy) {
+    const em = this.em;
+    let x = hx, y = hy;
+    if (!reduceMotion) {
+      const a = Math.random() * Math.PI * 2;
+      const d = this.formed ? em * (0.1 + Math.random() * 0.4) : em * (0.3 + Math.random() * 1.1);
+      x = hx + Math.cos(a) * d;
+      y = hy + Math.sin(a) * d * 0.6;
+    }
+    return {
+      x, y, hx, hy, vx: 0, vy: 0, drip: 0,
+      fire: (Math.random() * FIRE.length) | 0,
+      ice: (Math.random() * ICE.length) | 0,
+      frost: Math.random() < FROST_SHARE,
+      ph: Math.random() * Math.PI * 2,
+    };
+  }
+
+  frame(dt, t) {
+    const { w, h } = fit(this.canvas, this.ctx);
+    const g = this.ctx;
+    g.clearRect(0, 0, w, h);
+    if (!this.parts.length && !this.dying.length) return;
+
+    const c = this.cell, em = this.em, kick = em / 55;
+    const size = c >= 3 ? c - 1 : c >= 2 ? c - 0.5 : c * 0.85;
+    const heat = this.heat;
+    const k = 70, damp = Math.exp(-10 * dt);
+    const R = em * 0.8 * this.repel, R2 = R * R;
+    // keep the overall ember / drip count similar no matter how fine the pixels are
+    const density = Math.min(1, (c / 4) ** 2);
+    const cool = em * 0.45;
+    const goal = heat > 0 ? 1 : this.idleWarm;
+    if (reduceMotion) this.warm = goal;
+    else this.warm += (goal - this.warm) * (1 - Math.exp(-dt / (goal > this.warm ? 0.35 : 0.6)));
+    const warm = this.warm, sweep = this.idleWarm < 1;
+    if (sweep) this.host.classList.toggle('frozen', warm < 0.4);
+    // frozen pixels don't throw embers or bleed
+    const emberRate = reduceMotion ? 0 : (0.05 + heat * 0.9) * density * this.embers * warm;
+    const dripRate = reduceMotion || !this.bleed ? 0 : (0.06 + heat * 0.25) * density * warm;
+
+    for (const p of this.parts) {
+      if (!reduceMotion) {
+        if (Math.random() < emberRate * dt) {
+          p.vy -= (30 + Math.random() * 70 * (0.4 + heat)) * kick;
+          p.vx += (Math.random() - 0.5) * 30 * kick;
+        }
+        if (p.drip <= 0 && Math.random() < dripRate * dt) p.drip = 0.9 + Math.random() * 1.2;
+        const mx = p.x - this.mouse.x, my = p.y - this.mouse.y, d2 = mx * mx + my * my;
+        if (d2 < R2) {
+          const d = Math.sqrt(d2) || 1, f = (1 - d / R) * 2200 * kick * dt;
+          p.vx += (mx / d) * f;
+          p.vy += (my / d) * f;
+        }
+        if (p.drip > 0) {
+          // bleeding: slide down slowly, ignoring the spring until the drip ends
+          p.drip -= dt;
+          p.vy += 60 * kick * dt;
+          p.vx *= 0.9;
+        } else {
+          p.vx += (p.hx - p.x) * k * dt;
+          p.vy += (p.hy - p.y) * k * dt;
+        }
+        p.vx *= damp;
+        p.vy *= damp;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      } else {
+        p.x = p.hx; p.y = p.hy;
+      }
+
+      const disp = Math.hypot(p.x - p.hx, p.y - p.hy);
+      let hot = Math.max(0, 1 - disp / cool);
+      if (sweep) {
+        const xn = (p.hx - this.pad) / this.widthPx; // 0 left → 1 right
+        const w = Math.max(0, Math.min(1, warm * 1.5 - xn * 0.5));
+        hot *= 0.05 + 0.95 * w;
+      }
+      if (p.frost) hot *= 0.12;
+      let col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
+      if (p.drip > 0) col = lerp3(col, BLOOD, Math.min(1, disp / (em * 0.15)));
+      const flick = 0.8 + 0.2 * Math.sin(t * (6 + heat * 10) + p.ph);
+      const shimmer = sweep ? 0.88 + 0.12 * Math.sin(t * 1.7 + p.ph) : 1; // frost glints
+      g.globalAlpha = (sweep ? 0.72 + 0.28 * hot : 0.55 + 0.45 * hot) * (hot > 0.5 ? flick : shimmer);
+      g.fillStyle = rgb(col);
+      g.fillRect(p.x, p.y, size, size);
+    }
+
+    for (let i = this.dying.length - 1; i >= 0; i--) {
+      const p = this.dying[i];
+      p.life -= dt * 1.4;
+      if (p.life <= 0) { this.dying.splice(i, 1); continue; }
+      p.vx *= damp; p.vy *= damp;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      g.globalAlpha = p.life * 0.8;
+      g.fillStyle = rgb(ICE[p.ice]);
+      g.fillRect(p.x, p.y, size, size);
+    }
+    g.globalAlpha = 1;
+  }
+}

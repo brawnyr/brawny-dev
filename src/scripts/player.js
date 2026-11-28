@@ -1,9 +1,16 @@
-// The player bar. Built so the site works like a music app:
-// big buttons, keeps playing through the whole library, picks up where you left off,
-// and hooks into the Media Session API so lock-screen, Bluetooth and car controls
-// (play / pause / next / previous / seek) and the car display's track info all work.
+// The player bar.
+// Songs: <audio>, keeps going through the songs, and hooks into the Media Session API
+//        so lock-screen, Bluetooth and car controls + track info work.
+// Loops: Web Audio buffer with loop=true, so they repeat sample-accurately with no gap.
+// Title and time are kinetic fire/ice pixels; progress is a tube filling with blood.
+// Everything plays ~1.5 dB down so hot masters don't clip after resampling.
+
+import { PixelText, ICONS } from './pixeltext.js';
+import { BloodBar } from './bloodbar.js';
 
 const STORE = 'brawny.player';
+const HEADROOM = 0.84; // ≈ -1.5 dB
+const FADE_IN = 0.03, FADE_OUT = 0.04; // seconds: tiny fades so start/stop never pop
 const fmt = (s) => {
   if (!isFinite(s) || s < 0) return '0:00';
   const m = Math.floor(s / 60);
@@ -11,131 +18,265 @@ const fmt = (s) => {
 };
 
 export function startPlayer(root) {
-  const tracks = JSON.parse(root.dataset.tracks || '[]');
+  const items = JSON.parse(root.dataset.tracks || '[]');
   const $ = (sel) => root.querySelector(sel);
   const btnPlay = $('.play'), btnPrev = $('.prev'), btnNext = $('.next');
-  const title = $('.now-title'), sub = $('.now-sub');
-  const bar = $('.bar'), fill = $('.bar-fill'), time = $('.time');
-  const listButtons = [...document.querySelectorAll('[data-track-index]')];
+  const titleHost = $('.now-title'), timeHost = $('.time');
+  const titleSr = titleHost.querySelector('.sr'), timeSr = timeHost.querySelector('.sr');
+  const bar = $('.bar');
+  const listButtons = [...document.querySelectorAll('[data-track-id]')];
+  const hasMS = 'mediaSession' in navigator;
 
-  if (!tracks.length) {
+  const blood = new BloodBar($('.blood'));
+  const titlePix = new PixelText(titleHost, { cell: 1.5, glyph: 15, pad: 22, idleWarm: 0 });
+  const timePix = new PixelText(timeHost, { cell: 1.5, glyph: 13, pad: 16, weight: 700, idleWarm: 0 });
+  const listPix = new Map();
+  for (const b of listButtons) {
+    const host = b.querySelector('[data-pix]');
+    if (!host) continue;
+    const p = new PixelText(host, { cell: 2, glyph: 28, pad: 70, bleed: true, idleWarm: 0 });
+    p.setText(host.dataset.pix);
+    listPix.set(b.dataset.trackId, p);
+  }
+
+  // pixel buttons: the play button is a ring of pixels around a triangle that
+  // re-forms into pause bars; prev / next are small pixel glyphs
+  const RING = 31, ring = ICONS.ring(RING, 15);
+  const inRing = (pts, dx = 0) => [...ring.ring, ...pts.map(([x, y]) => [x + ring.offset + dx, y + ring.offset])];
+  const playPix = new PixelText($('.play .icon'), { cell: 2, glyph: RING, pad: 18, repel: 0.5, embers: 0.5, idleWarm: 0 });
+  const prevPix = new PixelText($('.prev .icon'), { cell: 1.5, glyph: 13, pad: 14, repel: 0.6, embers: 0.4, idleWarm: 0 });
+  const nextPix = new PixelText($('.next .icon'), { cell: 1.5, glyph: 13, pad: 14, repel: 0.6, embers: 0.4, idleWarm: 0 });
+  const showPlayIcon = (on) =>
+    on ? playPix.setShape('pause', inRing(ICONS.pause()), RING, RING)
+       : playPix.setShape('play', inRing(ICONS.play(), 1), RING, RING);
+  showPlayIcon(false);
+  prevPix.setShape('prev', ICONS.prev(), 13, 13);
+  nextPix.setShape('next', ICONS.next(), 13, 13);
+
+  if (!items.length) {
     [btnPlay, btnPrev, btnNext].forEach((b) => (b.disabled = true));
-    title.textContent = '—';
-    sub.textContent = '';
-    time.textContent = '';
     return;
   }
 
   const audio = new Audio();
   audio.preload = 'metadata';
-  let idx = 0;
+  audio.volume = HEADROOM;
 
-  const saved = (() => {
-    try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { return null; }
-  })();
-  if (saved) {
-    const i = tracks.findIndex((t) => t.id === saved.id);
-    if (i >= 0) idx = i;
-  }
+  // web audio for loops
+  let ctx = null, out = null, src = null, srcGain = null, loopT0 = 0, loopOff = 0, loopOn = false, raf = 0;
+  const buffers = new Map();
+  const getCtx = () => {
+    if (!ctx) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      out = ctx.createGain();
+      out.gain.value = HEADROOM;
+      out.connect(ctx.destination);
+    }
+    return ctx;
+  };
+  const getBuffer = (item) => {
+    if (!buffers.has(item.src)) {
+      buffers.set(item.src, fetch(item.src).then((r) => r.arrayBuffer()).then((b) => getCtx().decodeAudioData(b)));
+    }
+    return buffers.get(item.src);
+  };
+
+  let cur = items[0];
+  const queue = () => items.filter((t) => t.kind === cur.kind);
+  const isLoop = () => cur.kind === 'loop';
+  const isPlaying = () => (isLoop() ? loopOn : !audio.paused);
 
   function save() {
-    try {
-      localStorage.setItem(STORE, JSON.stringify({ id: tracks[idx].id, t: audio.currentTime }));
-    } catch {}
+    const t = isLoop() ? (loopOn ? ctx.currentTime - loopT0 : loopOff) : audio.currentTime;
+    try { localStorage.setItem(STORE, JSON.stringify({ id: cur.id, t })); } catch {}
   }
 
-  function load(i, autoplay, startAt = 0) {
-    idx = (i + tracks.length) % tracks.length;
-    const tr = tracks[idx];
-    audio.src = tr.src;
-    if (startAt) audio.addEventListener('loadedmetadata', () => (audio.currentTime = startAt), { once: true });
-    title.textContent = tr.title;
-    sub.textContent = [tr.artist || 'Brawny', tr.album].filter(Boolean).join(' · ');
-    listButtons.forEach((b) => b.setAttribute('aria-current', String(+b.dataset.trackIndex === idx)));
-    setMeta(tr);
-    if (autoplay) audio.play().catch(() => {});
+  function setPlaying(on) {
+    root.classList.toggle('playing', on);
+    btnPlay.setAttribute('aria-label', on ? 'Pause' : 'Play');
+    if (hasMS) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
+    blood.setPlaying(on);
+    showPlayIcon(on);
+    playPix.heat = on ? 0.6 : 0;
+    prevPix.heat = nextPix.heat = timePix.heat = on ? 0.5 : 0;
+    // one global mode for the whole page: ice when idle, fire while playing
+    document.dispatchEvent(new CustomEvent('brawny:playing', { detail: { on, item: cur } }));
+    titlePix.heat = on ? 1 : 0;
+    listPix.forEach((p, id) => (p.heat = on && id === cur.id ? 1 : 0));
+    listButtons.forEach((b) => b.classList.toggle('is-playing', on && b.dataset.trackId === cur.id));
+  }
+
+  let lastTime = '';
+  function showProgress(pos, dur) {
+    blood.setProgress(dur ? pos / dur : 0);
+    const label = `${fmt(pos)} / ${fmt(dur)}`;
+    if (label !== lastTime) {
+      lastTime = label;
+      timePix.setText(label);
+      timeSr.textContent = label;
+    }
+  }
+
+  function select(item, autoplay, startAt = 0) {
+    stopAll();
+    cur = item;
+    titlePix.setText(item.title);
+    titleSr.textContent = item.title;
+    listButtons.forEach((b) => b.setAttribute('aria-current', String(b.dataset.trackId === item.id)));
+    if (hasMS) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: item.title,
+        artist: 'Brawny',
+        album: 'brawny.dev',
+        artwork: [{ src: item.cover || '/favicon.svg', sizes: '512x512' }],
+      });
+    }
+    if (isLoop()) {
+      loopOff = startAt;
+      showProgress(0, 0);
+    } else {
+      audio.src = item.src;
+      if (startAt) audio.addEventListener('loadedmetadata', () => (audio.currentTime = startAt), { once: true });
+      showProgress(0, 0);
+    }
+    if (autoplay) play();
     save();
   }
 
-  function setMeta(tr) {
-    if (!('mediaSession' in navigator)) return;
-    const art = tr.cover || '/favicon.svg';
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: tr.title,
-      artist: tr.artist || 'Brawny',
-      album: tr.album || 'brawny.dev',
-      artwork: [{ src: art, sizes: '512x512' }],
-    });
+  async function play() {
+    if (!isLoop()) { audio.volume = 0; return fadeSong(true); }
+    const item = cur;
+    const c = getCtx();
+    if (c.state === 'suspended') await c.resume();
+    const buf = await getBuffer(item);
+    if (loopOn || cur !== item) return; // already started, or user moved on while loading
+    // the waveform doesn't start at zero, so starting cold pops: fade in over 30 ms
+    const now = c.currentTime;
+    srcGain = c.createGain();
+    srcGain.gain.setValueAtTime(0, now);
+    srcGain.gain.linearRampToValueAtTime(1, now + FADE_IN);
+    srcGain.connect(out);
+    src = c.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.connect(srcGain);
+    const off = loopOff % buf.duration;
+    src.start(now, off);
+    loopT0 = now - off;
+    loopOn = true;
+    setPlaying(true);
+    const step = () => {
+      if (!loopOn) return;
+      showProgress((c.currentTime - loopT0) % buf.duration, buf.duration);
+      raf = requestAnimationFrame(step);
+    };
+    step();
   }
 
-  const toggle = () => (audio.paused ? audio.play().catch(() => {}) : audio.pause());
-  const next = () => load(idx + 1, true);
-  const prev = () => (audio.currentTime > 3 ? (audio.currentTime = 0) : load(idx - 1, true));
+  function pause() {
+    if (!isLoop()) return fadeSong(false);
+    if (!loopOn) return;
+    const now = ctx.currentTime;
+    loopOff = now - loopT0;
+    cancelAnimationFrame(raf);
+    // fade out over 40 ms, then stop: no pop
+    const s = src, g = srcGain;
+    g.gain.cancelScheduledValues(now);
+    g.gain.setValueAtTime(g.gain.value, now);
+    g.gain.linearRampToValueAtTime(0, now + FADE_OUT);
+    s.stop(now + FADE_OUT + 0.01);
+    s.onended = () => { s.disconnect(); g.disconnect(); };
+    src = srcGain = null;
+    loopOn = false;
+    setPlaying(false);
+    save();
+  }
+
+  // songs: ease the <audio> volume in/out the same way
+  let songFade = 0;
+  function fadeSong(on) {
+    cancelAnimationFrame(songFade);
+    const from = audio.volume, to = on ? HEADROOM : 0, t0 = performance.now(), ms = on ? 30 : 45;
+    if (on) audio.play().catch(() => {});
+    const tick = (now) => {
+      const k = Math.min(1, (now - t0) / ms);
+      audio.volume = from + (to - from) * k;
+      if (k < 1) songFade = requestAnimationFrame(tick);
+      else if (!on) audio.pause();
+    };
+    songFade = requestAnimationFrame(tick);
+  }
+
+  function stopAll() {
+    if (loopOn) pause();
+    if (!audio.paused) fadeSong(false);
+  }
+
+  const toggle = () => (isPlaying() ? pause() : play());
+  const step = (d) => { const q = queue(); select(q[(q.indexOf(cur) + d + q.length) % q.length], true); };
+  const next = () => step(1);
+  const prev = () => (!isLoop() && audio.currentTime > 3 ? (audio.currentTime = 0) : step(-1));
 
   btnPlay.addEventListener('click', toggle);
   btnNext.addEventListener('click', next);
   btnPrev.addEventListener('click', prev);
   listButtons.forEach((b) =>
     b.addEventListener('click', () => {
-      const i = +b.dataset.trackIndex;
-      if (i === idx && audio.src) toggle();
-      else load(i, true);
+      const item = items.find((t) => t.id === b.dataset.trackId);
+      if (item === cur) toggle();
+      else select(item, true);
     })
   );
 
-  audio.addEventListener('play', () => {
-    root.classList.add('playing');
-    btnPlay.setAttribute('aria-label', 'Pause');
-    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
-  });
-  audio.addEventListener('pause', () => {
-    root.classList.remove('playing');
-    btnPlay.setAttribute('aria-label', 'Play');
-    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
-    save();
-  });
-  audio.addEventListener('ended', next); // keep the library playing, loops back to the top
+  audio.addEventListener('play', () => setPlaying(true));
+  audio.addEventListener('pause', () => { setPlaying(false); save(); });
+  audio.addEventListener('ended', next); // songs: keep going, wrap to the first
 
   let lastSave = 0;
   audio.addEventListener('timeupdate', () => {
     const d = audio.duration;
-    fill.style.width = d ? `${(audio.currentTime / d) * 100}%` : '0%';
-    time.textContent = `${fmt(audio.currentTime)} / ${fmt(d)}`;
-    if ('mediaSession' in navigator && d && isFinite(d)) {
-      try {
-        navigator.mediaSession.setPositionState({ duration: d, position: audio.currentTime, playbackRate: audio.playbackRate });
-      } catch {}
+    showProgress(audio.currentTime, d);
+    if (hasMS && d && isFinite(d)) {
+      try { navigator.mediaSession.setPositionState({ duration: d, position: audio.currentTime, playbackRate: 1 }); } catch {}
     }
     if (Date.now() - lastSave > 5000) { save(); lastSave = Date.now(); }
   });
 
-  bar.addEventListener('click', (e) => {
+  bar.addEventListener('click', async (e) => {
     const r = bar.getBoundingClientRect();
-    if (audio.duration) audio.currentTime = ((e.clientX - r.left) / r.width) * audio.duration;
+    const frac = (e.clientX - r.left) / r.width;
+    if (!isLoop()) {
+      if (audio.duration) audio.currentTime = frac * audio.duration;
+      return;
+    }
+    const buf = await getBuffer(cur);
+    const wasOn = loopOn;
+    if (wasOn) pause();
+    loopOff = frac * buf.duration;
+    if (wasOn) play();
+    else showProgress(loopOff, buf.duration);
   });
 
-  if ('mediaSession' in navigator) {
-    const ms = navigator.mediaSession;
+  if (hasMS) {
     const handlers = {
-      play: () => audio.play(),
-      pause: () => audio.pause(),
-      nexttrack: next,
-      previoustrack: prev,
-      seekto: (d) => { audio.currentTime = d.seekTime; },
-      seekbackward: (d) => { audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); },
-      seekforward: (d) => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)); },
+      play, pause, nexttrack: next, previoustrack: prev,
+      seekto: (d) => { if (!isLoop()) audio.currentTime = d.seekTime; },
+      seekbackward: (d) => { if (!isLoop()) audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); },
+      seekforward: (d) => { if (!isLoop()) audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)); },
     };
     for (const [k, fn] of Object.entries(handlers)) {
-      try { ms.setActionHandler(k, fn); } catch {}
+      try { navigator.mediaSession.setActionHandler(k, fn); } catch {}
     }
   }
 
-  // space bar = play/pause (unless typing somewhere)
+  // space bar = play/pause (unless typing or on a button)
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' || /input|textarea|select|button/i.test(e.target.tagName)) return;
     e.preventDefault();
     toggle();
   });
 
-  load(idx, false, saved?.t || 0);
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { return null; } })();
+  const resume = saved && items.find((t) => t.id === saved.id);
+  select(resume || items[0], false, resume ? saved.t || 0 : 0);
 }

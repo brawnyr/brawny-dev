@@ -1,31 +1,18 @@
 ---
 import Base from '../layouts/Base.astro';
 import { tracks } from '../data/tracks';
-
-// Until real tracks are added, show placeholder rows so the layout is visible.
-const placeholders = Array.from({ length: 6 }, (_, i) => `Track ${String(i + 1).padStart(2, '0')}`);
 ---
 
 <Base>
   <main class="stage">
-    <ol class="tracklist">
-      {tracks.length > 0
-        ? tracks.map((t, i) => (
-            <li>
-              <button data-track-index={i}>
-                <span class="n">{String(i + 1).padStart(2, '0')}</span>
-                <span class="t">{t.title}</span>
-              </button>
-            </li>
-          ))
-        : placeholders.map((title, i) => (
-            <li>
-              <button disabled>
-                <span class="n">{String(i + 1).padStart(2, '0')}</span>
-                <span class="t">{title}</span>
-              </button>
-            </li>
-          ))}
-    </ol>
+    <ul class="loops">
+      {tracks.map((t) => (
+        <li>
+          <button class="loop-item" data-track-id={t.id} aria-label={`play ${t.title}`}>
+            <span class="pix" data-pix={t.title}></span>
+          </button>
+        </li>
+      ))}
+    </ul>
   </main>
 </Base>

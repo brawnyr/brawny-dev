@@ -1,23 +1,18 @@
-// The music library. Drop audio files in /public/music/ and list them here —
-// the player bar and the Music section both read from this list.
+// Everything playable on the site. Drop audio in /public/music/ and list it here.
 //
-// Example:
-// {
-//   id: 'first-light',
-//   title: 'First Light',
-//   src: '/music/first-light.mp3',
-//   cover: '/music/first-light.jpg',   // square image, shows on lock screen / car display
-//   released: '2026-12-01',
-// },
+// kind: 'song' → full songs. Plays through the normal player, so lock-screen /
+//                car controls work. mp3 or m4a is fine.
+// kind: 'loop' → loops. Repeats forever with no gap.
+//                Use WAV for loops: mp3 adds tiny silences that click on repeat.
 
 export type Track = {
   id: string;
   title: string;
+  kind: 'song' | 'loop';
   src: string;
-  artist?: string; // defaults to "Brawny"
-  album?: string;
-  cover?: string;
-  released?: string;
+  cover?: string; // square image, shows on lock screen / car display
 };
 
-export const tracks: Track[] = [];
+export const tracks: Track[] = [
+  { id: 'loop1', title: 'loop1', kind: 'loop', src: '/music/loop1.wav' },
+];
