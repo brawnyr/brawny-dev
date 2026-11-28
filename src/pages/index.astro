@@ -1,20 +1,48 @@
 ---
 import Base from '../layouts/Base.astro';
 import { tracks } from '../data/tracks';
+import { videos } from '../data/videos';
+
+const screens = [
+  { key: 'loops', label: 'loops' },
+  { key: 'videos', label: 'videos' },
+];
 ---
 
 <Base>
-  <main class="stage">
-    <div class="wheel" id="wheel" aria-label="loops">
-      <ul class="wheel-track">
-        {tracks.map((t) => (
-          <li class="wheel-item">
-            <button class="loop-item" data-track-id={t.id} aria-label={`play ${t.title}`}>
-              <span class="pix" data-pix={t.title}></span>
-            </button>
-          </li>
-        ))}
-      </ul>
+  <!-- top nav: move left / right between screens -->
+  <nav class="screen-nav" id="screen-nav" aria-label="Screens" data-screens={JSON.stringify(screens)}>
+    <button class="nav-prev" aria-label="Previous screen"><span class="icon"></span></button>
+    <span class="nav-label pix" aria-live="polite"></span>
+    <button class="nav-next" aria-label="Next screen"><span class="icon"></span></button>
+  </nav>
+
+  <main class="screens" id="screens">
+    <div class="screens-track">
+      <section class="screen" data-screen="loops" aria-label="loops">
+        <ul class="list">
+          {tracks.map((t) => (
+            <li>
+              <button class="loop-item" data-track-id={t.id} aria-label={`play ${t.title}`}>
+                <span class="pix" data-pix={t.title}></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section class="screen" data-screen="videos" aria-label="videos">
+        <div class="video-frame" hidden></div>
+        <ul class="list">
+          {videos.map((v) => (
+            <li>
+              <button class="video-item" data-video={v.youtube} aria-label={`watch ${v.title}`}>
+                <span class="pix" data-pix={v.title}></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   </main>
 </Base>

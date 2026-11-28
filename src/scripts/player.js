@@ -7,8 +7,10 @@
 
 import { PixelText, ICONS } from './pixeltext.js';
 import { BloodBar } from './bloodbar.js';
+import { VolumeBar } from './volumebar.js';
 
 const STORE = 'brawny.player';
+const VOL_STORE = 'brawny.volume';
 const HEADROOM = 0.84; // ≈ -1.5 dB
 const FADE_IN = 0.03, FADE_OUT = 0.04; // seconds: tiny fades so start/stop never pop
 const fmt = (s) => {
@@ -36,7 +38,7 @@ export function startPlayer(root) {
     if (!host) continue;
     // Kode Mono: sharp, coded monospace, broken into fine kinetic pixels
     const p = new PixelText(host, {
-      cell: 1.5, glyph: 30, weight: 600, pad: 50, bleed: true, idleWarm: 0,
+      cell: 1.5, glyph: 34, weight: 600, pad: 56, bleed: true, idleWarm: 0,
       family: '"Kode Mono Variable", monospace', tight: true,
     });
     p.setText(host.dataset.pix);
@@ -62,9 +64,13 @@ export function startPlayer(root) {
     return;
   }
 
+  // volume (remembered between visits); everything plays at HEADROOM * volume
+  let volume = (() => { const v = parseFloat(localStorage.getItem(VOL_STORE)); return isFinite(v) ? v : 0.8; })();
+  const level = () => HEADROOM * volume;
+
   const audio = new Audio();
   audio.preload = 'metadata';
-  audio.volume = HEADROOM;
+  audio.volume = level();
 
   // web audio for loops
   let ctx = null, out = null, src = null, srcGain = null, loopT0 = 0, loopOff = 0, loopOn = false, raf = 0;
@@ -73,7 +79,7 @@ export function startPlayer(root) {
     if (!ctx) {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
       out = ctx.createGain();
-      out.gain.value = HEADROOM;
+      out.gain.value = level();
       out.connect(ctx.destination);
     }
     return ctx;
@@ -86,6 +92,7 @@ export function startPlayer(root) {
   };
 
   let cur = items[0];
+  let onVideos = location.hash === '#videos';
   const queue = () => items.filter((t) => t.kind === cur.kind);
   const isLoop = () => cur.kind === 'loop';
   const isPlaying = () => (isLoop() ? loopOn : !audio.paused);
@@ -110,8 +117,10 @@ export function startPlayer(root) {
     listButtons.forEach((b) => b.classList.toggle('is-playing', on && b.dataset.trackId === cur.id));
   }
 
+  let scrubbing = false; // true while the time bar is being dragged
   let lastTime = '';
-  function showProgress(pos, dur) {
+  function showProgress(pos, dur, force = false) {
+    if (scrubbing && !force) return; // the drag owns the bar right now
     blood.setProgress(dur ? pos / dur : 0);
     const label = `${fmt(pos)} / ${fmt(dur)}`;
     if (label !== lastTime) {
@@ -124,8 +133,7 @@ export function startPlayer(root) {
   function select(item, autoplay, startAt = 0) {
     stopAll();
     cur = item;
-    titlePix.setText(item.title);
-    document.dispatchEvent(new CustomEvent('brawny:select', { detail: { id: item.id } }));
+    if (!onVideos) titlePix.setText(item.title);
     titleSr.textContent = item.title;
     listButtons.forEach((b) => b.setAttribute('aria-current', String(b.dataset.trackId === item.id)));
     if (hasMS) {
@@ -201,7 +209,7 @@ export function startPlayer(root) {
   let songFade = 0;
   function fadeSong(on) {
     cancelAnimationFrame(songFade);
-    const from = audio.volume, to = on ? HEADROOM : 0, t0 = performance.now(), ms = on ? 30 : 45;
+    const from = audio.volume, to = on ? level() : 0, t0 = performance.now(), ms = on ? 30 : 45;
     if (on) audio.play().catch(() => {});
     const tick = (now) => {
       const k = Math.min(1, (now - t0) / ms);
@@ -216,6 +224,22 @@ export function startPlayer(root) {
     if (loopOn) pause();
     if (!audio.paused) fadeSong(false);
   }
+
+  new VolumeBar($('.volume'), volume, (v) => {
+    volume = v;
+    try { localStorage.setItem(VOL_STORE, String(v)); } catch {}
+    if (out) out.gain.setTargetAtTime(level(), ctx.currentTime, 0.02);
+    if (!audio.paused) audio.volume = level();
+  });
+
+  // on the video screen the loop title scatters away; it re-forms back on loops
+  document.addEventListener('brawny:screen', (e) => {
+    onVideos = e.detail.screen === 'videos';
+    titlePix.setText(onVideos ? '' : cur.title);
+  });
+
+  // the video screen asks the music to step aside when a video is opened
+  document.addEventListener('brawny:pause', () => { if (isPlaying()) pause(); });
 
   const toggle = () => (isPlaying() ? pause() : play());
   const step = (d) => { const q = queue(); select(q[(q.indexOf(cur) + d + q.length) % q.length], true); };
@@ -247,20 +271,46 @@ export function startPlayer(root) {
     if (Date.now() - lastSave > 5000) { save(); lastSave = Date.now(); }
   });
 
-  bar.addEventListener('click', async (e) => {
+  // time bar: drag (or tap) to scrub. While dragging, the blood and the timer follow
+  // the pointer; the actual seek happens on release so loops don't stutter mid-drag.
+  let scrubFrac = 0;
+  const fracAt = (e) => {
     const r = bar.getBoundingClientRect();
-    const frac = (e.clientX - r.left) / r.width;
+    return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  };
+  const durationNow = async () => (isLoop() ? (await getBuffer(cur)).duration : audio.duration || 0);
+  async function preview(f) {
+    scrubFrac = f;
+    const d = await durationNow();
+    if (scrubbing && d) showProgress(f * d, d, true);
+  }
+  async function seekTo(f) {
     if (!isLoop()) {
-      if (audio.duration) audio.currentTime = frac * audio.duration;
+      if (audio.duration) audio.currentTime = f * audio.duration;
       return;
     }
     const buf = await getBuffer(cur);
     const wasOn = loopOn;
     if (wasOn) pause();
-    loopOff = frac * buf.duration;
+    loopOff = f * buf.duration;
     if (wasOn) play();
-    else showProgress(loopOff, buf.duration);
+    else showProgress(loopOff, buf.duration, true);
+  }
+  bar.addEventListener('pointerdown', (e) => {
+    scrubbing = true;
+    try { bar.setPointerCapture(e.pointerId); } catch {} // keep dragging even off the bar
+    blood.setScrub(true);
+    preview(fracAt(e));
   });
+  bar.addEventListener('pointermove', (e) => { if (scrubbing) preview(fracAt(e)); });
+  const endScrub = (e, commit) => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    blood.setScrub(false);
+    if (commit) seekTo(e ? fracAt(e) : scrubFrac);
+  };
+  bar.addEventListener('pointerup', (e) => endScrub(e, true));
+  bar.addEventListener('pointercancel', () => endScrub(null, true));
 
   if (hasMS) {
     const handlers = {

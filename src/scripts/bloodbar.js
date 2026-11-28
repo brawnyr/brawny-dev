@@ -4,6 +4,7 @@
 // surface are drawn with sub-pixel coverage so nothing steps or pops.
 
 import { subscribe, reduceMotion, fit } from './ticker.js';
+import { theme, greenFor, mix3 } from './theme.js';
 
 const PX = 1.5; // blood pixel size in CSS px
 const DEEP = [74, 4, 8], MID = [140, 12, 18], BRIGHT = [205, 30, 36], HOT = [255, 92, 84];
@@ -36,6 +37,8 @@ export class BloodBar {
 
   setProgress(f) { this.target = clamp01(f || 0); }
   setPlaying(on) { this.playing = on; }
+  // while the user drags the bar: follow the finger tightly, never do the falling effect
+  setScrub(on) { this.scrub = on; }
 
   frame(dt, t) {
     const { w, h } = fit(this.canvas, this.ctx);
@@ -44,7 +47,7 @@ export class BloodBar {
 
     // loop restart (or a big jump back while playing): the blood falls out of the bar
     // and it starts over from empty, instead of draining backwards
-    const fallNow = !reduceMotion && this.playing && this.target < this.level - 0.3;
+    const fallNow = !reduceMotion && !this.scrub && this.playing && this.target < this.level - 0.3;
 
     // ease toward the target: tight when following playback, softer for big moves
     const before = this.level;
@@ -52,13 +55,13 @@ export class BloodBar {
     if (reduceMotion || fallNow) this.level = fallNow ? before : this.target;
     else {
       const big = Math.min(1, Math.abs(diff) / 0.2);
-      const tau = 0.05 + big * (diff < 0 ? 0.28 : 0.2);
+      const tau = this.scrub ? 0.025 : 0.05 + big * (diff < 0 ? 0.28 : 0.2);
       this.level += diff * (1 - Math.exp(-dt / tau));
     }
     const level = clamp01(this.level);
     this.warm += ((this.playing ? 1 : 0) - this.warm) * (1 - Math.exp(-dt / (this.playing ? 0.45 : 0.8)));
     const wm = reduceMotion ? (this.playing ? 1 : 0) : this.warm;
-    const pal = (f, i) => mix(i, f, wm);
+    const pal = (f, i) => { const c = mix(i, f, wm); return theme.green > 0.002 ? mix3(c, greenFor(c), theme.green) : c; };
     const deep = pal(DEEP, I_DEEP), midC = pal(MID, I_MID), bright = pal(BRIGHT, I_BRIGHT), hotC = pal(HOT, I_HOT);
     const speed = (this.level - before) / Math.max(dt, 1e-3);
     this.speed += (speed - this.speed) * Math.min(1, dt * 10);

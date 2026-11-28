@@ -43,17 +43,19 @@ const {
         <div class="now-title"><span class="sr"></span></div>
         <div class="bar" aria-hidden="true"><canvas class="blood"></canvas></div>
       </div>
+      <div class="volume" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100"><canvas></canvas></div>
       <div class="time"><span class="sr"></span></div>
     </div>
 
     <script>
       import { startJungle } from '../scripts/jungle.js';
       import { startPlayer } from '../scripts/player.js';
-      import { startWheel } from '../scripts/wheel.js';
+      import { startScreens } from '../scripts/screens.js';
       startJungle(document.getElementById('jungle') as HTMLCanvasElement);
-      const wheel = document.getElementById('wheel');
-      if (wheel) startWheel(wheel);
       startPlayer(document.getElementById('player') as HTMLElement);
+      const nav = document.getElementById('screen-nav');
+      const screens = document.getElementById('screens');
+      if (nav && screens) startScreens(nav, screens);
     </script>
   </body>
 </html>

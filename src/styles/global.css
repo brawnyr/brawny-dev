@@ -60,24 +60,58 @@ body {
 .pix-host.frozen .pix-canvas { filter: drop-shadow(0 0 3px rgba(110, 190, 255, 0.45)); }
 .pix-canvas { transition: filter 0.6s ease; }
 
-/* the page: a calm center; the loop wheel sits just above the player */
-.stage { position: relative; z-index: 1; min-height: calc(100vh - var(--player-h)); }
-
-.wheel {
+/* top nav: ‹ screen › in pixels */
+.screen-nav {
   position: fixed;
-  left: 3vw; /* exact whole-pixel left / width are set by wheel.js */
-  bottom: calc(var(--player-h) + 20px);
-  width: min(760px, 94vw);
-  height: 90px;
-  z-index: 2;
-  perspective: 900px;
-  touch-action: pan-y;
-  user-select: none;
-  cursor: grab;
+  top: 0; left: 0; right: 0;
+  z-index: 5;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  pointer-events: none;
 }
-.wheel:active { cursor: grabbing; }
-.wheel-track { list-style: none; margin: 0; padding: 0; position: absolute; inset: 0; transform-style: preserve-3d; }
-.wheel-item { position: absolute; left: 0; top: 0; }
+.screen-nav > * { pointer-events: auto; }
+.screen-nav button {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  width: 40px; height: 40px; display: grid; place-items: center;
+}
+.screen-nav .icon { display: block; }
+.nav-label { min-width: 110px; display: inline-flex; justify-content: center; }
+
+/* screens slide sideways; each starts its list near the top */
+.screens { position: relative; z-index: 1; overflow: hidden; }
+.screens-track { display: flex; transition: transform 0.6s cubic-bezier(0.65, 0, 0.25, 1); }
+.screen {
+  flex: 0 0 100%;
+  min-height: calc(100vh - var(--player-h));
+  padding: 96px 20px 40px;
+  box-sizing: border-box;
+}
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; justify-items: center; }
+@media (prefers-reduced-motion: reduce) { .screens-track { transition: none; } }
+
+/* video screen */
+.video-frame {
+  width: min(860px, 92vw);
+  aspect-ratio: 16 / 9;
+  margin: 0 auto 26px;
+  background: #050806;
+  box-shadow: 0 0 0 1px rgba(90, 255, 140, 0.25), 0 0 24px rgba(40, 210, 100, 0.18);
+}
+.video-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
+.video-frame[hidden] { display: none; }
+.video-item {
+  border: 0; background: none; padding: 10px 16px; cursor: pointer; border-radius: 8px;
+}
+.video-item:focus-visible { outline: 1px dashed rgba(90, 255, 140, 0.6); outline-offset: 4px; }
+
+/* video screen: glows go green */
+body.green .jungle canvas,
+body.green .pix-canvas,
+body.green .pix-host.frozen .pix-canvas { filter: drop-shadow(0 0 3px rgba(60, 255, 120, 0.45)); }
+
 .loop-item {
   border: 0;
   background: none;
@@ -95,7 +129,7 @@ body {
   z-index: 10;
   height: var(--player-h);
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr auto auto;
   align-items: center;
   gap: 20px;
   padding: 0 clamp(14px, 3vw, 32px);
@@ -125,14 +159,18 @@ body {
 
 .player .now { min-width: 0; display: grid; gap: 8px; }
 .player .now-title { min-height: 22px; }
-.player .bar { position: relative; height: 18px; cursor: pointer; }
+.player .bar { position: relative; height: 18px; cursor: pointer; touch-action: none; }
 /* taller than the bar so blood pixels can fall out of it on a loop restart */
 .player .bar canvas { position: absolute; left: 0; top: 0; width: 100%; height: 46px; display: block; pointer-events: none; }
 .player .time { justify-self: end; min-width: 60px; }
+.player .volume { width: 64px; height: 22px; cursor: pointer; touch-action: none; }
+.player .volume canvas { width: 100%; height: 100%; display: block; }
+.player .volume:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
 
 @media (max-width: 560px) {
   :root { --player-h: 84px; }
   .player { gap: 12px; }
   .player .time { display: none; }
+  .player .volume { display: none; } /* phones: hardware volume buttons */
   .player .controls button:not(.play) { width: 40px; height: 40px; }
 }

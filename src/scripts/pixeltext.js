@@ -6,6 +6,7 @@
 // before springing back.
 
 import { subscribe, reduceMotion, fit } from './ticker.js';
+import { theme, greenFor, mix3 } from './theme.js';
 
 const FIRE = [[255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
 const ICE = [[120, 200, 255], [88, 168, 255], [176, 228, 255], [64, 140, 240]];
@@ -28,7 +29,10 @@ const tri = (x, y, ox, oy, size, dir) => {
   const lx = dir > 0 ? x - ox : ox + size - 1 - x;
   return lx >= 0 && lx <= len * 1.7 && y >= oy && y < oy + size;
 };
+const arrowR = () => cells(10, 11, (x, y) => tri(x, y, 0, 0, 11, 1));
 export const ICONS = {
+  right: arrowR,
+  left: () => arrowR().map(([x, y]) => [9 - x, y]),
   play: (n = 15) => cells(n, n, (x, y) => tri(x, y, 2, 0, n, 1)),
   pause: (n = 15) => cells(n, n, (x, y) => (x >= 2 && x <= 5) || (x >= 9 && x <= 12)),
   prev: (n = 13) => cells(n, n, (x, y) => x <= 1 || tri(x, y, 2, 0, n, -1) && x >= 3),
@@ -274,6 +278,7 @@ export class PixelText {
       if (p.frost) hot *= 0.12;
       let col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
       if (p.drip > 0) col = lerp3(col, BLOOD, Math.min(1, disp / (em * 0.15)));
+      if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
       const flick = 0.8 + 0.2 * Math.sin(t * (6 + heat * 10) + p.ph);
       const shimmer = sweep ? 0.88 + 0.12 * Math.sin(t * 1.7 + p.ph) : 1; // frost glints
       g.globalAlpha = (sweep ? 0.72 + 0.28 * hot : 0.55 + 0.45 * hot) * (hot > 0.5 ? flick : shimmer);
@@ -288,7 +293,7 @@ export class PixelText {
       p.vx *= damp; p.vy *= damp;
       p.x += p.vx * dt; p.y += p.vy * dt;
       g.globalAlpha = p.life * 0.8;
-      g.fillStyle = rgb(ICE[p.ice]);
+      g.fillStyle = rgb(theme.green > 0.002 ? mix3(ICE[p.ice], greenFor(ICE[p.ice]), theme.green) : ICE[p.ice]);
       g.fillRect(p.x, p.y, size, size);
     }
     g.globalAlpha = 1;
