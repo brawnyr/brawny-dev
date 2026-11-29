@@ -1,5 +1,5 @@
 // Volume: a row of stepped pixel columns rising left to right, in the same fine pixels
-// and colour mode as everything else (ice idle, fire playing, green on the video screen).
+// and colour mode as everything else (ice idle, fire playing).
 // Drag / click to set, mouse wheel over it, or arrow up / down when focused.
 
 import { subscribe, reduceMotion, fit } from './ticker.js';

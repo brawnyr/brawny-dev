@@ -162,6 +162,45 @@ export class PixelText {
     this.setPoints(pts, cols, rows);
   }
 
+  // swipe to a new word: the old pixels fly off in the swipe direction (dir -1 left,
+  // +1 right) and the new word streams in from the other side. `carry` is how far the
+  // host was dragged, so the old pixels leave from where the finger left them.
+  async swapTo(text, dir, carry = 0) {
+    if (text === this.key) return;
+    this.key = text;
+    try { await document.fonts.load(`${this.fontStyle} ${this.weight} ${this.glyph}px ${this.family}`, text); } catch {}
+    if (text !== this.key) return;
+    const kick = this.em / 55;
+    for (const p of this.parts) {
+      p.x += carry;
+      p.life = 1;
+      p.merge = false;
+      p.fly = true;
+      p.vx += dir * (300 + Math.random() * 220) * kick;
+      p.vy += (Math.random() - 0.5) * 50 * kick;
+      this.dying.push(p);
+    }
+    this.parts = [];
+    this.enter = -dir * this.em * 1.6;
+    const { pts, cols, rows } = this.rasterize(text);
+    this.setPoints(pts, cols, rows);
+    this.enter = 0;
+  }
+
+  // a nudge toward a side (dir -1 / +1): pixels on that side stretch out and a few
+  // peel away, then the springs pull them home. Hints "there's more this way".
+  tug(dir, strength = 1) {
+    if (reduceMotion) return;
+    const kick = this.em / 55;
+    for (const p of this.parts) {
+      const xn = (p.hx - this.pad) / this.widthPx;
+      const w = dir > 0 ? xn : 1 - xn;
+      const peel = Math.random() < 0.06 * w ? 2.2 : 1;
+      p.vx += dir * w * w * w * 230 * kick * strength * peel * (0.8 + Math.random() * 0.4);
+      p.vy += (Math.random() - 0.5) * 30 * kick * strength * w;
+    }
+  }
+
   setShape(key, pts, cols, rows) {
     if (key === this.key) return;
     this.key = key;
@@ -227,8 +266,9 @@ export class PixelText {
     let x = hx, y = hy;
     if (!reduceMotion) {
       const a = Math.random() * Math.PI * 2;
-      const d = this.formed ? em * (0.1 + Math.random() * 0.4) : em * (0.3 + Math.random() * 1.1);
-      x = hx + Math.cos(a) * d;
+      const d = this.enter ? em * (0.1 + Math.random() * 0.5)
+        : this.formed ? em * (0.1 + Math.random() * 0.4) : em * (0.3 + Math.random() * 1.1);
+      x = hx + Math.cos(a) * d + (this.enter || 0);
       y = hy + Math.sin(a) * d * 0.6;
     }
     return {
@@ -329,7 +369,8 @@ export class PixelText {
         p.life -= dt * 1.4;
       }
       if (p.life <= 0 || reduceMotion) { this.dying.splice(i, 1); continue; }
-      p.vx *= damp; p.vy *= damp;
+      const dd = p.fly ? Math.exp(-3 * dt) : damp; // swiped-away pixels glide further
+      p.vx *= dd; p.vy *= dd;
       p.x += p.vx * dt; p.y += p.vy * dt;
       let col;
       if (p.merge) {

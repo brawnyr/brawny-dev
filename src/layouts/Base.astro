@@ -3,12 +3,6 @@ import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/kode-mono';
 import '../styles/global.css';
 import { tracks } from '../data/tracks';
-import { videos } from '../data/videos';
-
-const modes = [
-  { key: 'loops', label: 'loops' },
-  { key: 'videos', label: 'videos' },
-];
 
 interface Props {
   title?: string;
@@ -39,21 +33,18 @@ const {
 
     <slot />
 
-    <div class="player" id="player" data-tracks={JSON.stringify(tracks)} data-videos={JSON.stringify(videos)} role="region" aria-label="Music player">
+    <div class="player" id="player" data-tracks={JSON.stringify(tracks)} role="region" aria-label="Music player">
       <div class="controls">
         <button class="prev" aria-label="Previous track"><span class="icon"></span></button>
         <button class="play" aria-label="Play"><span class="icon"></span></button>
         <button class="next" aria-label="Next track"><span class="icon"></span></button>
       </div>
       <div class="now">
-        <div class="carousel"><div class="carousel-track"></div></div>
+        <div class="pick">
+          <button class="pick-title"><span></span></button>
+        </div>
         <span class="now-sr sr" aria-live="polite"></span>
         <div class="bar" aria-hidden="true"><canvas class="blood"></canvas></div>
-      </div>
-      <div class="mode" id="mode" data-modes={JSON.stringify(modes)}>
-        <button class="mode-prev" aria-label="Previous screen"><span class="icon"></span></button>
-        <span class="mode-slot"><span class="mode-label"></span></span>
-        <button class="mode-next" aria-label="Next screen"><span class="icon"></span></button>
       </div>
       <div class="volume" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100"><canvas></canvas></div>
       <div class="time"><span class="sr"></span></div>
@@ -62,11 +53,8 @@ const {
     <script>
       import { startJungle } from '../scripts/jungle.js';
       import { startPlayer } from '../scripts/player.js';
-      import { startModes } from '../scripts/modes.js';
       startJungle(document.getElementById('jungle') as HTMLCanvasElement);
       startPlayer(document.getElementById('player') as HTMLElement);
-      // player first, so it hears the first screen event
-      startModes(document.getElementById('mode') as HTMLElement, document.getElementById('video-frame') as HTMLElement);
     </script>
   </body>
 </html>

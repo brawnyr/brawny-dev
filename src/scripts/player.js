@@ -8,9 +8,8 @@
 import { PixelText, ICONS } from './pixeltext.js';
 import { BloodBar } from './bloodbar.js';
 import { VolumeBar } from './volumebar.js';
-import { Carousel } from './carousel.js';
+import { Swiper } from './swiper.js';
 
-const STORE = 'brawny.player';
 const VOL_STORE = 'brawny.volume';
 const HEADROOM = 0.84; // ≈ -1.5 dB
 const FADE_IN = 0.03, FADE_OUT = 0.04; // seconds: tiny fades so start/stop never pop
@@ -22,7 +21,6 @@ const fmt = (s) => {
 
 export function startPlayer(root) {
   const items = JSON.parse(root.dataset.tracks || '[]');
-  const videos = JSON.parse(root.dataset.videos || '[]');
   const $ = (sel) => root.querySelector(sel);
   const btnPlay = $('.play'), btnPrev = $('.prev'), btnNext = $('.next');
   const timeHost = $('.time');
@@ -33,24 +31,13 @@ export function startPlayer(root) {
   const blood = new BloodBar($('.blood'));
   const timePix = new PixelText(timeHost, { cell: 1.5, glyph: 13, pad: 16, weight: 700, idleWarm: 0 });
 
-  // the carousel of titles: loops on the loops screen, videos on the videos screen
-  let mode = location.hash === '#videos' ? 'videos' : 'loops';
-  let videoIndex = 0;
-  const carousel = new Carousel($('.carousel'), {
-    onPick: (i) => {
-      if (mode === 'videos') { videoIndex = i; carousel.show(i); return; }
-      if (items[i] && items[i] !== cur) select(items[i], isPlaying()); // keep playing if it was
-    },
-    onTap: (i) => {
-      if (mode === 'videos') { if (videos[i]) document.dispatchEvent(new CustomEvent('brawny:open-video', { detail: videos[i] })); return; }
-      toggle();
-    },
+  // the title: swipe it for the other loops, newest first; tap it to play / pause
+  const picker = new Swiper($('.pick'), {
+    onPick: (i) => { if (items[i] && items[i] !== cur) select(items[i], isPlaying()); }, // keeps playing if it was
+    onTap: () => toggle(),
   });
-  const fillCarousel = () =>
-    mode === 'videos'
-      ? carousel.setItems(videos.map((v) => v.title), videoIndex)
-      : carousel.setItems(items.map((t) => t.title), Math.max(0, items.indexOf(cur)));
-  const heatCarousel = () => carousel.setHeat(items.indexOf(cur), mode === 'loops' && isPlaying());
+  const fillPicker = () => picker.setItems(items.map((t) => t.title), Math.max(0, items.indexOf(cur)));
+  const heatPicker = () => picker.heat(isPlaying());
 
   // pixel buttons: the play button is a ring of pixels around a triangle that
   // re-forms into pause bars; prev / next are small pixel glyphs
@@ -103,11 +90,6 @@ export function startPlayer(root) {
   const isLoop = () => cur.kind === 'loop';
   const isPlaying = () => (isLoop() ? loopOn : !audio.paused);
 
-  function save() {
-    const t = isLoop() ? (loopOn ? ctx.currentTime - loopT0 : loopOff) : audio.currentTime;
-    try { localStorage.setItem(STORE, JSON.stringify({ id: cur.id, t })); } catch {}
-  }
-
   function setPlaying(on) {
     root.classList.toggle('playing', on);
     btnPlay.setAttribute('aria-label', on ? 'Pause' : 'Play');
@@ -118,7 +100,7 @@ export function startPlayer(root) {
     prevPix.heat = nextPix.heat = timePix.heat = on ? 0.5 : 0;
     // one global mode for the whole page: ice when idle, fire while playing
     document.dispatchEvent(new CustomEvent('brawny:playing', { detail: { on, item: cur } }));
-    heatCarousel();
+    heatPicker();
   }
 
   let scrubbing = false; // true while the time bar is being dragged
@@ -137,7 +119,7 @@ export function startPlayer(root) {
   function select(item, autoplay, startAt = 0) {
     stopAll();
     cur = item;
-    if (mode === 'loops') carousel.show(items.indexOf(item));
+    picker.show(items.indexOf(item));
     titleSr.textContent = item.title;
     if (hasMS) {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -156,7 +138,6 @@ export function startPlayer(root) {
       showProgress(0, 0);
     }
     if (autoplay) play();
-    save();
   }
 
   async function play() {
@@ -205,7 +186,6 @@ export function startPlayer(root) {
     src = srcGain = null;
     loopOn = false;
     setPlaying(false);
-    save();
   }
 
   // songs: ease the <audio> volume in/out the same way
@@ -235,16 +215,6 @@ export function startPlayer(root) {
     if (!audio.paused) audio.volume = level();
   });
 
-  // switching screens swaps the carousel's list; the pixels re-form into the new titles
-  document.addEventListener('brawny:screen', (e) => {
-    mode = e.detail.screen;
-    fillCarousel();
-    heatCarousel();
-  });
-
-  // the video screen asks the music to step aside when a video is opened
-  document.addEventListener('brawny:pause', () => { if (isPlaying()) pause(); });
-
   const toggle = () => (isPlaying() ? pause() : play());
   const step = (d) => { const q = queue(); select(q[(q.indexOf(cur) + d + q.length) % q.length], true); };
   const next = () => step(1);
@@ -253,25 +223,16 @@ export function startPlayer(root) {
   btnPlay.addEventListener('click', toggle);
   btnNext.addEventListener('click', next);
   btnPrev.addEventListener('click', prev);
-  // left / right arrow keys move through the carousel
-  window.addEventListener('keydown', (e) => {
-    if (/input|textarea|select/i.test(e.target.tagName)) return;
-    if (e.key === 'ArrowLeft') carousel.step(-1);
-    if (e.key === 'ArrowRight') carousel.step(1);
-  });
-
   audio.addEventListener('play', () => setPlaying(true));
-  audio.addEventListener('pause', () => { setPlaying(false); save(); });
+  audio.addEventListener('pause', () => setPlaying(false));
   audio.addEventListener('ended', next); // songs: keep going, wrap to the first
 
-  let lastSave = 0;
   audio.addEventListener('timeupdate', () => {
     const d = audio.duration;
     showProgress(audio.currentTime, d);
     if (hasMS && d && isFinite(d)) {
       try { navigator.mediaSession.setPositionState({ duration: d, position: audio.currentTime, playbackRate: 1 }); } catch {}
     }
-    if (Date.now() - lastSave > 5000) { save(); lastSave = Date.now(); }
   });
 
   // time bar: drag (or tap) to scrub. While dragging, the blood and the timer follow
@@ -327,6 +288,13 @@ export function startPlayer(root) {
     }
   }
 
+  // left / right arrow keys: same as swiping the title
+  window.addEventListener('keydown', (e) => {
+    if (/input|textarea|select/i.test(e.target.tagName)) return;
+    if (e.key === 'ArrowLeft') picker.step(-1);
+    if (e.key === 'ArrowRight') picker.step(1);
+  });
+
   // space bar = play/pause (unless typing or on a button)
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' || /input|textarea|select|button/i.test(e.target.tagName)) return;
@@ -334,8 +302,7 @@ export function startPlayer(root) {
     toggle();
   });
 
-  const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { return null; } })();
-  const resume = saved && items.find((t) => t.id === saved.id);
-  select(resume || items[0], false, resume ? saved.t || 0 : 0);
-  fillCarousel();
+  // start on the newest loop (the last one added to tracks.ts)
+  select(items[items.length - 1], false);
+  fillPicker();
 }
