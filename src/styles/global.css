@@ -59,68 +59,32 @@ body {
 }
 .pix-host.frozen .pix-canvas { filter: drop-shadow(0 0 3px rgba(110, 190, 255, 0.45)); }
 .pix-canvas { transition: filter 0.6s ease; }
+/* neutral rainbow pixels keep a soft white glow in every mode */
+.pix-host.rainbow .pix-canvas,
+body.green .pix-host.rainbow .pix-canvas { filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.28)); }
 
-/* top nav: ‹ screen › in pixels */
-.screen-nav {
-  position: fixed;
-  top: 0; left: 0; right: 0;
-  z-index: 5;
-  height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  pointer-events: none;
-}
-.screen-nav > * { pointer-events: auto; }
-.screen-nav button {
-  border: 0; background: none; padding: 0; cursor: pointer;
-  width: 40px; height: 40px; display: grid; place-items: center;
-}
-.screen-nav .icon { display: block; }
-.nav-label { min-width: 110px; display: inline-flex; justify-content: center; }
-
-/* screens slide sideways; each starts its list near the top */
-.screens { position: relative; z-index: 1; overflow: hidden; }
-.screens-track { display: flex; transition: transform 0.6s cubic-bezier(0.65, 0, 0.25, 1); }
-.screen {
-  flex: 0 0 100%;
+/* the middle of the page: just an open video, if any */
+.stage {
+  position: relative;
+  z-index: 1;
   min-height: calc(100vh - var(--player-h));
-  padding: 96px 20px 40px;
-  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  padding: 24px 20px;
 }
-.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; justify-items: center; }
-@media (prefers-reduced-motion: reduce) { .screens-track { transition: none; } }
-
-/* video screen */
 .video-frame {
-  width: min(860px, 92vw);
+  width: min(960px, 92vw);
   aspect-ratio: 16 / 9;
-  margin: 0 auto 26px;
   background: #050806;
   box-shadow: 0 0 0 1px rgba(90, 255, 140, 0.25), 0 0 24px rgba(40, 210, 100, 0.18);
 }
 .video-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
 .video-frame[hidden] { display: none; }
-.video-item {
-  border: 0; background: none; padding: 10px 16px; cursor: pointer; border-radius: 8px;
-}
-.video-item:focus-visible { outline: 1px dashed rgba(90, 255, 140, 0.6); outline-offset: 4px; }
 
 /* video screen: glows go green */
 body.green .jungle canvas,
 body.green .pix-canvas,
 body.green .pix-host.frozen .pix-canvas { filter: drop-shadow(0 0 3px rgba(60, 255, 120, 0.45)); }
-
-.loop-item {
-  border: 0;
-  background: none;
-  padding: 10px 16px;
-  cursor: pointer;
-  border-radius: 8px;
-  touch-action: manipulation;
-}
-.loop-item:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
 
 /* player */
 .player {
@@ -129,7 +93,7 @@ body.green .pix-host.frozen .pix-canvas { filter: drop-shadow(0 0 3px rgba(60, 2
   z-index: 10;
   height: var(--player-h);
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: auto 1fr auto auto auto;
   align-items: center;
   gap: 20px;
   padding: 0 clamp(14px, 3vw, 32px);
@@ -158,7 +122,41 @@ body.green .pix-host.frozen .pix-canvas { filter: drop-shadow(0 0 3px rgba(60, 2
 .player .icon { display: block; }
 
 .player .now { min-width: 0; display: grid; gap: 8px; }
-.player .now-title { min-height: 22px; }
+/* title carousel: the chosen title sits at the left, the rest trail off to the right.
+   The mask is padded out so scattered / dripping pixels aren't cut off. */
+.player .carousel {
+  position: relative;
+  padding: 26px 0 26px 16px;
+  margin: -26px 0 -26px -16px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 72%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 72%, transparent 100%);
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+}
+.player .carousel-track {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  transition: transform 0.5s cubic-bezier(0.65, 0, 0.25, 1);
+}
+.player .carousel-track.dragging { transition: none; }
+.player .carousel .carousel-item {
+  flex: none;
+  width: auto; height: auto;
+  border-radius: 0;
+  padding: 2px 0;
+  margin-right: 34px;
+  transition: opacity 0.5s ease;
+  touch-action: pan-y;
+}
+.player .carousel .carousel-item.empty { margin-right: 0; padding: 0; pointer-events: none; }
+.player .carousel .carousel-item:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
+
+/* mode selector: ‹ loops › */
+.player .mode { display: flex; align-items: center; gap: 2px; margin-right: 6px; }
+.player .mode button { width: 34px; height: 40px; border-radius: 0; }
+.player .mode-slot { width: 74px; display: flex; justify-content: center; }
 .player .bar { position: relative; height: 18px; cursor: pointer; touch-action: none; }
 /* taller than the bar so blood pixels can fall out of it on a loop restart */
 .player .bar canvas { position: absolute; left: 0; top: 0; width: 100%; height: 46px; display: block; pointer-events: none; }
@@ -168,9 +166,24 @@ body.green .pix-host.frozen .pix-canvas { filter: drop-shadow(0 0 3px rgba(60, 2
 .player .volume:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
 
 @media (max-width: 560px) {
-  :root { --player-h: 84px; }
-  .player { gap: 12px; }
+  /* phones: two rows — title carousel + mode on top, buttons + blood below */
+  :root { --player-h: 128px; }
+  .player {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "title title mode" "controls bar bar";
+    align-content: center;
+    gap: 6px 12px;
+  }
+  .player .now { display: contents; }
+  .player .carousel { grid-area: title; }
+  .player .bar { grid-area: bar; }
+  .player .controls { grid-area: controls; }
+  .player .mode { grid-area: mode; }
   .player .time { display: none; }
   .player .volume { display: none; } /* phones: hardware volume buttons */
   .player .controls button:not(.play) { width: 40px; height: 40px; }
+  .player .mode button { width: 26px; }
+  .player .mode-slot { width: 66px; }
 }
+
+@media (prefers-reduced-motion: reduce) { .player .carousel-track { transition: none; } }

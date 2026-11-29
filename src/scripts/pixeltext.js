@@ -13,6 +13,14 @@ const ICE = [[120, 200, 255], [88, 168, 255], [176, 228, 255], [64, 140, 240]];
 const BLOOD = [176, 16, 30];
 const FROST_SHARE = 0.07; // a few pixels stay icy inside the fire
 
+// hue (0..360) → [r, g, b]; used by `rainbow` shapes
+const hue = (h, sat = 0.9, l = 0.64) => {
+  const k = (n) => (n + h / 30) % 12, a = sat * Math.min(l, 1 - l);
+  const f = (n) => 255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
+  return [f(0), f(8), f(4)];
+};
+const WHITE = [235, 240, 255];
+
 const rgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
 const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
@@ -46,7 +54,9 @@ export const ICONS = {
 
 export class PixelText {
   constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
-    family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal' } = {}) {
+    family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal', rainbow = false } = {}) {
+    // rainbow: neutral colours that ignore fire / ice / green (the loops / videos selector)
+    this.rainbow = rainbow;
     this.family = family;
     this.fontStyle = style;
     this.tight = tight; // crop to the glyphs' real height (display fonts) instead of a fixed line
@@ -72,6 +82,7 @@ export class PixelText {
     this.em = cell * glyph; // overall scale of the shape in px
 
     host.classList.add('pix-host');
+    if (rainbow) host.classList.add('rainbow');
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'pix-canvas';
     // a canvas doesn't stretch to `inset` like a div (it keeps its 300x150 default),
@@ -291,9 +302,15 @@ export class PixelText {
         hot *= 0.05 + 0.95 * w;
       }
       if (p.frost) hot *= 0.12;
-      let col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
-      if (p.drip > 0) col = lerp3(col, BLOOD, Math.min(1, disp / (em * 0.15)));
-      if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
+      let col;
+      if (this.rainbow) {
+        // hue flows slowly across the word; knocked-away pixels go pale
+        col = lerp3(WHITE, hue(((p.hx - this.pad) / this.widthPx) * 280 + t * 36 + p.ice * 6), hot);
+      } else {
+        col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
+        if (p.drip > 0) col = lerp3(col, BLOOD, Math.min(1, disp / (em * 0.15)));
+        if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
+      }
       const flick = 0.8 + 0.2 * Math.sin(t * (6 + heat * 10) + p.ph);
       const shimmer = sweep ? 0.88 + 0.12 * Math.sin(t * 1.7 + p.ph) : 1; // frost glints
       g.globalAlpha = (sweep ? 0.72 + 0.28 * hot : 0.55 + 0.45 * hot) * (hot > 0.5 ? flick : shimmer);
@@ -322,7 +339,8 @@ export class PixelText {
         if (sweep) hot *= 0.05 + 0.95 * Math.max(0, Math.min(1, warm * 1.5 - ((p.hx - this.pad) / this.widthPx) * 0.5));
         col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
       } else col = ICE[p.ice];
-      if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
+      if (this.rainbow) col = lerp3(WHITE, hue(((p.hx - this.pad) / this.widthPx) * 280 + t * 36), p.merge ? 0.8 : 0.3);
+      else if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
       g.globalAlpha = p.life * (p.merge ? 0.7 : 0.8);
       g.fillStyle = rgb(col);
       g.fillRect(p.x, p.y, size, size);

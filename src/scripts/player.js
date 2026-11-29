@@ -8,6 +8,7 @@
 import { PixelText, ICONS } from './pixeltext.js';
 import { BloodBar } from './bloodbar.js';
 import { VolumeBar } from './volumebar.js';
+import { Carousel } from './carousel.js';
 
 const STORE = 'brawny.player';
 const VOL_STORE = 'brawny.volume';
@@ -21,29 +22,35 @@ const fmt = (s) => {
 
 export function startPlayer(root) {
   const items = JSON.parse(root.dataset.tracks || '[]');
+  const videos = JSON.parse(root.dataset.videos || '[]');
   const $ = (sel) => root.querySelector(sel);
   const btnPlay = $('.play'), btnPrev = $('.prev'), btnNext = $('.next');
-  const titleHost = $('.now-title'), timeHost = $('.time');
-  const titleSr = titleHost.querySelector('.sr'), timeSr = timeHost.querySelector('.sr');
+  const timeHost = $('.time');
+  const titleSr = $('.now-sr'), timeSr = timeHost.querySelector('.sr');
   const bar = $('.bar');
-  const listButtons = [...document.querySelectorAll('[data-track-id]')];
   const hasMS = 'mediaSession' in navigator;
 
   const blood = new BloodBar($('.blood'));
-  const titlePix = new PixelText(titleHost, { cell: 1.5, glyph: 15, pad: 22, idleWarm: 0 });
   const timePix = new PixelText(timeHost, { cell: 1.5, glyph: 13, pad: 16, weight: 700, idleWarm: 0 });
-  const listPix = new Map();
-  for (const b of listButtons) {
-    const host = b.querySelector('[data-pix]');
-    if (!host) continue;
-    // Kode Mono: sharp, coded monospace, broken into fine kinetic pixels
-    const p = new PixelText(host, {
-      cell: 1.5, glyph: 34, weight: 600, pad: 56, bleed: true, idleWarm: 0,
-      family: '"Kode Mono Variable", monospace', tight: true,
-    });
-    p.setText(host.dataset.pix);
-    listPix.set(b.dataset.trackId, p);
-  }
+
+  // the carousel of titles: loops on the loops screen, videos on the videos screen
+  let mode = location.hash === '#videos' ? 'videos' : 'loops';
+  let videoIndex = 0;
+  const carousel = new Carousel($('.carousel'), {
+    onPick: (i) => {
+      if (mode === 'videos') { videoIndex = i; carousel.show(i); return; }
+      if (items[i] && items[i] !== cur) select(items[i], isPlaying()); // keep playing if it was
+    },
+    onTap: (i) => {
+      if (mode === 'videos') { if (videos[i]) document.dispatchEvent(new CustomEvent('brawny:open-video', { detail: videos[i] })); return; }
+      toggle();
+    },
+  });
+  const fillCarousel = () =>
+    mode === 'videos'
+      ? carousel.setItems(videos.map((v) => v.title), videoIndex)
+      : carousel.setItems(items.map((t) => t.title), Math.max(0, items.indexOf(cur)));
+  const heatCarousel = () => carousel.setHeat(items.indexOf(cur), mode === 'loops' && isPlaying());
 
   // pixel buttons: the play button is a ring of pixels around a triangle that
   // re-forms into pause bars; prev / next are small pixel glyphs
@@ -92,7 +99,6 @@ export function startPlayer(root) {
   };
 
   let cur = items[0];
-  let onVideos = location.hash === '#videos';
   const queue = () => items.filter((t) => t.kind === cur.kind);
   const isLoop = () => cur.kind === 'loop';
   const isPlaying = () => (isLoop() ? loopOn : !audio.paused);
@@ -112,9 +118,7 @@ export function startPlayer(root) {
     prevPix.heat = nextPix.heat = timePix.heat = on ? 0.5 : 0;
     // one global mode for the whole page: ice when idle, fire while playing
     document.dispatchEvent(new CustomEvent('brawny:playing', { detail: { on, item: cur } }));
-    titlePix.heat = on ? 1 : 0;
-    listPix.forEach((p, id) => (p.heat = on && id === cur.id ? 1 : 0));
-    listButtons.forEach((b) => b.classList.toggle('is-playing', on && b.dataset.trackId === cur.id));
+    heatCarousel();
   }
 
   let scrubbing = false; // true while the time bar is being dragged
@@ -133,9 +137,8 @@ export function startPlayer(root) {
   function select(item, autoplay, startAt = 0) {
     stopAll();
     cur = item;
-    if (!onVideos) titlePix.setText(item.title);
+    if (mode === 'loops') carousel.show(items.indexOf(item));
     titleSr.textContent = item.title;
-    listButtons.forEach((b) => b.setAttribute('aria-current', String(b.dataset.trackId === item.id)));
     if (hasMS) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: item.title,
@@ -232,10 +235,11 @@ export function startPlayer(root) {
     if (!audio.paused) audio.volume = level();
   });
 
-  // on the video screen the loop title scatters away; it re-forms back on loops
+  // switching screens swaps the carousel's list; the pixels re-form into the new titles
   document.addEventListener('brawny:screen', (e) => {
-    onVideos = e.detail.screen === 'videos';
-    titlePix.setText(onVideos ? '' : cur.title);
+    mode = e.detail.screen;
+    fillCarousel();
+    heatCarousel();
   });
 
   // the video screen asks the music to step aside when a video is opened
@@ -249,13 +253,12 @@ export function startPlayer(root) {
   btnPlay.addEventListener('click', toggle);
   btnNext.addEventListener('click', next);
   btnPrev.addEventListener('click', prev);
-  listButtons.forEach((b) =>
-    b.addEventListener('click', () => {
-      const item = items.find((t) => t.id === b.dataset.trackId);
-      if (item === cur) toggle();
-      else select(item, true);
-    })
-  );
+  // left / right arrow keys move through the carousel
+  window.addEventListener('keydown', (e) => {
+    if (/input|textarea|select/i.test(e.target.tagName)) return;
+    if (e.key === 'ArrowLeft') carousel.step(-1);
+    if (e.key === 'ArrowRight') carousel.step(1);
+  });
 
   audio.addEventListener('play', () => setPlaying(true));
   audio.addEventListener('pause', () => { setPlaying(false); save(); });
@@ -334,4 +337,5 @@ export function startPlayer(root) {
   const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { return null; } })();
   const resume = saved && items.find((t) => t.id === saved.id);
   select(resume || items[0], false, resume ? saved.t || 0 : 0);
+  fillCarousel();
 }
