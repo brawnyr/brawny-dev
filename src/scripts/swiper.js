@@ -9,7 +9,6 @@
 
 import { PixelText } from './pixeltext.js';
 
-const KODE = '"Kode Mono Variable", monospace';
 const SWIPED = 'brawny.swiped';
 const COMMIT = 28; // px of (damped) drag that counts as a swipe
 
@@ -19,7 +18,8 @@ export class Swiper {
     this.btn = root.querySelector('.pick-title');
     this.host = this.btn.querySelector('span');
     // big pad: swiped / tugged pixels travel far, and must never hit the canvas edge
-    this.title = new PixelText(this.host, { cell: 1.5, glyph: 18, weight: 600, pad: 170, bleed: true, idleWarm: 0, family: KODE });
+    // the bitmap pixel font at the recorder's big size: chunky pixels read better than fine ones
+    this.title = new PixelText(this.host, { cell: 4, glyph: 8, pad: 170, bleed: true, idleWarm: 0, bitmap: true });
     this.titles = [];
     this.index = 0;
     this.onPick = onPick;

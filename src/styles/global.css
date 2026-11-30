@@ -99,7 +99,7 @@ body {
 
 .player .now { min-width: 0; display: grid; gap: 8px; }
 /* title: swipe / drag it left or right for the other loops; tap to play / pause */
-.player .pick { position: relative; justify-self: start; display: flex; align-items: center; gap: 2px; }
+.player .pick { position: relative; justify-self: start; display: flex; align-items: center; gap: 12px; }
 /* when the loop went up, beside its title */
 .player .pick .pick-date { pointer-events: none; }
 .player .pick .pick-title {
@@ -125,7 +125,7 @@ body {
 
 @media (max-width: 560px) {
   /* phones: the title centred over the play button, buttons under it, blood along the bottom */
-  :root { --player-h: 168px; }
+  :root { --player-h: 196px; }
   .player {
     grid-template-columns: 1fr;
     grid-template-areas: "title" "controls" "bar";
@@ -134,7 +134,8 @@ body {
     gap: 4px;
   }
   .player .now { display: contents; }
-  .player .pick { grid-area: title; justify-self: center; }
+  /* the date goes under the title: side by side, the chunky letters run out of room */
+  .player .pick { grid-area: title; justify-self: center; flex-direction: column; gap: 0; }
   .player .pick .pick-title { padding: 6px 4px; }
   .player .controls { grid-area: controls; }
   .player .controls button:not(.play) { width: 40px; height: 40px; }

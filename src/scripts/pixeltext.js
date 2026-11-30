@@ -6,6 +6,7 @@
 // before springing back.
 
 import { subscribe, reduceMotion, fit } from './ticker.js';
+import { textShape } from './pixelfont.js';
 import { theme, greenFor, mix3 } from './theme.js';
 
 const FIRE = [[255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
@@ -54,9 +55,13 @@ export const ICONS = {
 
 export class PixelText {
   constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
-    family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal', rainbow = false } = {}) {
+    family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal', rainbow = false,
+    bitmap = false } = {}) {
     // rainbow: neutral colours that ignore fire / ice / green (the loops / videos selector)
     this.rainbow = rainbow;
+    // bitmap: text drawn from the hand-made 5x7 pixel font (pixelfont.js), like the recorder and
+    // the plugins, instead of sampled from a smooth font. Chunkier, and easier to read.
+    this.bitmap = bitmap;
     this.family = family;
     this.fontStyle = style;
     this.tight = tight; // crop to the glyphs' real height (display fonts) instead of a fixed line
@@ -114,6 +119,7 @@ export class PixelText {
   }
 
   rasterize(text) {
+    if (this.bitmap) return textShape(text);
     const c = document.createElement('canvas');
     const g = c.getContext('2d', { willReadFrequently: true });
     const font = `${this.fontStyle} ${this.weight} ${this.glyph}px ${this.family}`;

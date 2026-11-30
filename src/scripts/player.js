@@ -38,8 +38,9 @@ export function startPlayer(root) {
   const hasMS = 'mediaSession' in navigator;
 
   const blood = new BloodBar($('.blood'));
-  const timePix = new PixelText(timeHost, { cell: 1.5, glyph: 13, pad: 16, weight: 700, idleWarm: 0 });
-  const datePix = new PixelText($('.pick-date'), { cell: 1.5, glyph: 11, pad: 16, weight: 600, idleWarm: 0 });
+  // time and date in the chunky bitmap pixel font, same size as the recorder's labels
+  const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, bitmap: true });
+  const datePix = new PixelText($('.pick-date'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, bitmap: true });
 
   // the title: swipe it for the other loops, newest first; tap it to play / pause
   const picker = new Swiper($('.pick'), {
@@ -228,7 +229,11 @@ export function startPlayer(root) {
   });
 
   const toggle = () => (isPlaying() ? pause() : play());
-  const step = (d) => { const q = queue(); select(q[(q.indexOf(cur) + d + q.length) % q.length], true); };
+  // prev / next: a loop just gets picked (press play to hear it); songs keep playing through
+  const step = (d) => {
+    const q = queue(), to = q[(q.indexOf(cur) + d + q.length) % q.length];
+    select(to, to.kind !== 'loop');
+  };
   const next = () => step(1);
   const prev = () => (!isLoop() && audio.currentTime > 3 ? (audio.currentTime = 0) : step(-1));
 
