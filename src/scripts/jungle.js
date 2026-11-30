@@ -8,6 +8,7 @@
 // (The earlier rose + vein version lives in ./archive/jungle-roses-veins.js.)
 
 import { theme } from './theme.js';
+import { MIN_GAP } from './ticker.js';
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -372,10 +373,14 @@ export function startJungle(canvas) {
   }
 
   // ---------- frame ----------
-  let lastT = now();
-  function frame() {
-    step();
+  let lastT = now(), lastFrame = 0;
+  // capped at about 60 frames a second like the ticker: a full jungle frame is heavy, and a
+  // 120 Hz phone would otherwise try to draw it twice as often as it was made for
+  function frame(ms) {
     requestAnimationFrame(frame);
+    if (ms - lastFrame < MIN_GAP) return;
+    lastFrame = ms;
+    step();
   }
   // dev only: time one full frame of work, e.g. __jungleFrame() in the console
   if (import.meta.env?.DEV) window.__jungleFrame = () => { const s = performance.now(); step(); return performance.now() - s; };

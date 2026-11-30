@@ -80,6 +80,24 @@ export function startPlayer(root) {
   // web audio for loops
   let ctx = null, out = null, src = null, srcGain = null, loopT0 = 0, loopOff = 0, loopOn = false, raf = 0;
   const buffers = new Map();
+  // A loop's WAV is a couple of MB: on a phone, downloading it only when play is pressed meant
+  // seconds of nothing. So the loop on screen is fetched in the background as soon as it's shown,
+  // and play only has to decode it (decoding stays on press, in the real audio context, as before).
+  const bytes = new Map();
+  const fetchBytes = (src) => {
+    if (!bytes.has(src)) {
+      const p = fetch(src).then((r) => { if (!r.ok) throw new Error(`${src}: ${r.status}`); return r.arrayBuffer(); });
+      p.catch(() => bytes.delete(src)); // a failed download is tried again next time
+      bytes.set(src, p);
+    }
+    return bytes.get(src);
+  };
+  const saveData = !!navigator.connection?.saveData;
+  const prefetch = (item) => {
+    if (item.kind !== 'loop' || saveData || buffers.has(item.src)) return;
+    const go = () => fetchBytes(item.src).catch(() => {});
+    if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 300);
+  };
   const getCtx = () => {
     if (!ctx) {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -91,7 +109,9 @@ export function startPlayer(root) {
   };
   const getBuffer = (item) => {
     if (!buffers.has(item.src)) {
-      buffers.set(item.src, fetch(item.src).then((r) => r.arrayBuffer()).then((b) => getCtx().decodeAudioData(b)));
+      const p = fetchBytes(item.src).then((b) => { bytes.delete(item.src); return getCtx().decodeAudioData(b); });
+      p.catch(() => buffers.delete(item.src));
+      buffers.set(item.src, p);
     }
     return buffers.get(item.src);
   };
@@ -145,6 +165,7 @@ export function startPlayer(root) {
     if (isLoop()) {
       loopOff = startAt;
       showProgress(0, 0);
+      prefetch(item);
     } else {
       audio.src = item.src;
       if (startAt) audio.addEventListener('loadedmetadata', () => (audio.currentTime = startAt), { once: true });

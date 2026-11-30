@@ -1,13 +1,17 @@
 // One shared animation loop for every small canvas on the page.
+// At most about 60 frames a second, the rate it was made for: everything moves by elapsed time, so
+// on a 120 Hz phone or 165 Hz monitor it looks the same while doing half to a third of the work.
+export const MIN_GAP = 1000 / 60 - 4; // ms; a little under 60 fps so a 60 Hz screen never skips a frame
 const subs = new Set();
 let raf = 0, last = 0;
 
 function loop(now) {
+  raf = requestAnimationFrame(loop);
+  if (now - last < MIN_GAP) return;
   const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
   last = now;
   const t = now / 1000;
   for (const s of subs) s.frame(dt, t);
-  raf = requestAnimationFrame(loop);
 }
 
 export function subscribe(s) {
