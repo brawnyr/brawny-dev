@@ -39,8 +39,8 @@ export function startPlayer(root) {
 
   const blood = new BloodBar($('.blood'));
   // time and date in the chunky bitmap pixel font, same size as the recorder's labels
-  const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, bitmap: true });
-  const datePix = new PixelText($('.pick-date'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, bitmap: true });
+  const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, bitmap: true, steady: true });
+  const datePix = new PixelText($('.pick-date'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, bitmap: true, repel: 1.6 });
 
   // the title: swipe it for the other loops, newest first; tap it to play / pause
   const picker = new Swiper($('.pick'), {

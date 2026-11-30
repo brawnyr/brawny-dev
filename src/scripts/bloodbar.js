@@ -1,17 +1,20 @@
-// Progress: a hard-edged ("gamey") bar of super-fine pixel blood, no container.
-// Motion is smooth: the level eases toward the real position (tight while playing,
-// softer for seeks and the drain when a loop restarts), and the leading edge and the
-// surface are drawn with sub-pixel coverage so nothing steps or pops.
+// Progress: a strip of kinetic pixels, the same kind as every other pixel on the site.
+// Three rows of separate dots on a 3px grid: the played part lit (blood while playing,
+// ice when stopped), the rest faint, a hot column at the playhead. Each dot springs to its
+// spot, scatters away from the pointer and throws embers while playing. On a loop restart
+// the old strip burns up: it flashes white-hot and its dots rise as embers and wink out,
+// playhead first, while a fresh empty strip starts filling underneath.
 
 import { subscribe, reduceMotion, fit } from './ticker.js';
 import { theme, greenFor, mix3 } from './theme.js';
 
-const PX = 1.5; // blood pixel size in CSS px
-const DEEP = [74, 4, 8], MID = [140, 12, 18], BRIGHT = [205, 30, 36], HOT = [255, 92, 84];
+const CELL = 3, DOT = 2, ROWS = 3, TOP = 33; // grid pitch, dot size, rows, top (the canvas starts 30px above the bar)
+const SPARK = [255, 190, 120], EMBER = [235, 80, 30], ASH = [70, 30, 24];
+const DEEP = [110, 8, 14], MID = [170, 18, 26], BRIGHT = [225, 44, 44], HOT = [255, 120, 80];
 // frozen blood when nothing is playing
-const I_DEEP = [16, 44, 120], I_MID = [36, 96, 210], I_BRIGHT = [96, 176, 255], I_HOT = [190, 236, 255];
+const I_DEEP = [30, 70, 170], I_MID = [56, 120, 230], I_BRIGHT = [110, 186, 255], I_HOT = [200, 240, 255];
+const DIM = [185, 171, 142]; // unplayed dots: faint bone
 
-// cheap stable hash → 0..1
 const hash = (x, y, z) => {
   let h = (x * 374761393 + y * 668265263 + z * 2147483647) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -19,6 +22,7 @@ const hash = (x, y, z) => {
 };
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const rgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
 
 export class BloodBar {
   constructor(canvas) {
@@ -26,12 +30,22 @@ export class BloodBar {
     this.ctx = canvas.getContext('2d');
     this.target = 0;
     this.level = 0;
-    this.speed = 0;
     this.playing = false;
     this.warm = 0;
-    this.bubbles = [];
-    this.splash = [];
-    this.falling = [];
+    this.parts = [];
+    this.cols = 0;
+    this.burning = [];
+    this.mouse = { x: -1e4, y: -1e4 };
+    // the canvas ignores the pointer (the bar under it handles scrubbing), so listen on the bar
+    const bar = canvas.parentElement || canvas;
+    const point = (e) => {
+      const r = canvas.getBoundingClientRect();
+      this.mouse.x = e.clientX - r.left;
+      this.mouse.y = e.clientY - r.top;
+    };
+    bar.addEventListener('pointermove', point);
+    bar.addEventListener('pointerdown', point);
+    bar.addEventListener('pointerleave', () => { this.mouse.x = this.mouse.y = -1e4; });
     subscribe(this);
   }
 
@@ -40,122 +54,126 @@ export class BloodBar {
   // while the user drags the bar: follow the finger tightly, never do the falling effect
   setScrub(on) { this.scrub = on; }
 
+  layout(w) {
+    const cols = Math.max(1, Math.floor((w - 2) / CELL));
+    if (cols === this.cols) return;
+    this.cols = cols;
+    this.parts = [];
+    for (let cx = 0; cx < cols; cx++) {
+      for (let ry = 0; ry < ROWS; ry++) {
+        const hx = 1 + cx * CELL, hy = TOP + ry * CELL;
+        this.parts.push({ cx, ry, hx, hy, x: hx, y: hy, vx: 0, vy: 0, ph: Math.random() * Math.PI * 2 });
+      }
+    }
+  }
+
   frame(dt, t) {
     const { w, h } = fit(this.canvas, this.ctx);
     const g = this.ctx;
     g.clearRect(0, 0, w, h);
+    this.layout(w);
 
-    // loop restart (or a big jump back while playing): the blood falls out of the bar
-    // and it starts over from empty, instead of draining backwards
+    // loop restart (or a big jump back while playing): the strip burns up and a new one
+    // starts from empty, instead of draining backwards
     const fallNow = !reduceMotion && !this.scrub && this.playing && this.target < this.level - 0.3;
 
     // ease toward the target: tight when following playback, softer for big moves
-    const before = this.level;
     const diff = this.target - this.level;
-    if (reduceMotion || fallNow) this.level = fallNow ? before : this.target;
-    else {
+    if (reduceMotion) this.level = this.target;
+    else if (!fallNow) {
       const big = Math.min(1, Math.abs(diff) / 0.2);
       const tau = this.scrub ? 0.025 : 0.05 + big * (diff < 0 ? 0.28 : 0.2);
       this.level += diff * (1 - Math.exp(-dt / tau));
     }
-    const level = clamp01(this.level);
     this.warm += ((this.playing ? 1 : 0) - this.warm) * (1 - Math.exp(-dt / (this.playing ? 0.45 : 0.8)));
     const wm = reduceMotion ? (this.playing ? 1 : 0) : this.warm;
     const pal = (f, i) => { const c = mix(i, f, wm); return theme.green > 0.002 ? mix3(c, greenFor(c), theme.green) : c; };
-    const deep = pal(DEEP, I_DEEP), midC = pal(MID, I_MID), bright = pal(BRIGHT, I_BRIGHT), hotC = pal(HOT, I_HOT);
-    const speed = (this.level - before) / Math.max(dt, 1e-3);
-    this.speed += (speed - this.speed) * Math.min(1, dt * 10);
+    const rowCol = [pal(BRIGHT, I_BRIGHT), pal(MID, I_MID), pal(DEEP, I_DEEP)];
+    const hotC = pal(HOT, I_HOT);
+    const dim = theme.green > 0.002 ? mix3(DIM, greenFor(DIM), theme.green) : DIM;
 
-    const th = 9, top = 4; // tank sits at the top; the canvas runs taller so pixels can fall
-    const x0 = 1, x1 = Math.floor(w) - 1;
-    const cols = Math.floor((x1 - x0) / PX), rows = Math.floor(th / PX);
-    const front = level * cols; // in pixel columns (fractional)
-    const slosh = reduceMotion ? 0 : 0.3 + Math.min(2, Math.abs(this.speed) * 3) + (this.playing ? 0.25 : 0);
+    const front = clamp01(this.level) * this.cols; // in columns (fractional)
     const frame9 = Math.floor(t * 9);
+    const k = 70, damp = Math.exp(-10 * dt), R = 16, R2 = R * R;
+    const emberRate = reduceMotion || !this.playing ? 0 : 0.35;
 
-    if (front > 0.01) {
-      for (let cx = 0; cx < Math.ceil(front) + 3 && cx < cols; cx++) {
-        // continuous surface height (in rows) for this column
-        const surf = 0.6 + Math.sin(cx * 0.21 - t * 2.4) * 0.45 * slosh + Math.sin(cx * 0.07 + t * 1.2) * 0.3 * slosh;
-        for (let ry = Math.max(0, Math.floor(surf)); ry < rows; ry++) {
-          // leading edge bulges in the middle rows and wobbles gently
-          const edge = front + Math.sin(((ry + 0.5) / rows) * Math.PI) * 1.2 * Math.min(1, front / 3)
-            + Math.sin(t * 4 + ry * 0.9) * 0.3 * slosh;
-          const xCover = clamp01(edge - cx);
-          const yCover = clamp01(ry + 1 - surf);
-          const a = xCover * yCover;
-          if (a <= 0.02) continue;
-          const depth = clamp01((ry - surf) / Math.max(1, rows - surf - 1)); // 0 surface → 1 bottom
-          let col = depth < 0.5 ? mix(bright, midC, depth * 2) : mix(midC, deep, (depth - 0.5) * 2);
-          const n = hash(cx, ry, frame9) - 0.5; // fine shimmer
-          col = [col[0] * (1 + n * 0.2), col[1] * (1 + n * 0.28), col[2] * (1 + n * 0.28)];
-          if (yCover < 1 || ry === Math.floor(surf) + 1) col = mix(col, hotC, 0.3); // glossy skin
-          if (this.playing && edge - cx < 2) col = mix(col, hotC, 0.3 * (1 - (edge - cx) / 2)); // warm front
-          if (fallNow) {
-            this.falling.push({
-              x: x0 + cx * PX, y: top + ry * PX, a,
-              c: `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`,
-              vx: (Math.random() - 0.5) * 8, vy: Math.random() * 12,
-              wait: Math.random() * 0.12 + (ry / rows) * 0.04, life: 1,
-            });
-            continue;
-          }
-          g.globalAlpha = a;
-          g.fillStyle = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
-          g.fillRect(x0 + cx * PX, top + ry * PX, PX, PX);
+    for (const p of this.parts) {
+      const lit = clamp01(front - p.cx); // 1 played, 0 not, fractional at the playhead
+      if (fallNow && lit > 0.5) {
+        // burns from the playhead back to the start, fast
+        const fromFront = (front - p.cx) / Math.max(1, front);
+        // subtle: about a third of the dots rise as embers, the rest just glow and fade where they are
+        const rises = Math.random() < 0.35;
+        this.burning.push({ x: p.x, y: p.y, vx: rises ? (Math.random() - 0.5) * 8 : 0, vy: rises ? -(8 + Math.random() * 22) : 0,
+          rises, wait: fromFront * 0.22 + Math.random() * 0.04, life: 1, rate: rises ? 2.2 + Math.random() * 1.2 : 3.5 + Math.random() * 1.5, ph: p.ph });
+      }
+      if (!reduceMotion) {
+        // embers: now and then a lit dot hops up and springs back
+        if (lit > 0.5 && Math.random() < emberRate * dt) { p.vy -= 40 + Math.random() * 50; p.vx += (Math.random() - 0.5) * 20; }
+        const mx = p.x - this.mouse.x, my = p.y - this.mouse.y, d2 = mx * mx + my * my;
+        if (d2 < R2) {
+          const d = Math.sqrt(d2) || 1, f = (1 - d / R) * 1600 * dt;
+          p.vx += (mx / d) * f;
+          p.vy += (my / d) * f;
         }
+        p.vx += (p.hx - p.x) * k * dt;
+        p.vy += (p.hy - p.y) * k * dt;
+        p.vx *= damp;
+        p.vy *= damp;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      } else {
+        p.x = p.hx; p.y = p.hy;
       }
-      g.globalAlpha = 1;
     }
-    if (fallNow) { this.level = 0; this.bubbles.length = 0; }
+    if (fallNow) this.level = 0;
+    const frontNow = clamp01(this.level) * this.cols;
 
-    // falling blood: gravity, a little scatter, fading as it drops away
-    for (let i = this.falling.length - 1; i >= 0; i--) {
-      const f = this.falling[i];
-      if (f.wait > 0) { f.wait -= dt; } else {
-        f.vy += 520 * dt;
-        f.x += f.vx * dt;
-        f.y += f.vy * dt;
-        f.life -= dt * 1.6;
+    const snap = (v) => Math.round(v * 2) / 2;
+    for (const p of this.parts) {
+      const lit = fallNow ? 0 : clamp01(frontNow - p.cx);
+      const disp = Math.hypot(p.x - p.hx, p.y - p.hy);
+      const n = hash(p.cx, p.ry, frame9) - 0.5; // shimmer
+      let col, a;
+      if (lit > 0) {
+        col = rowCol[p.ry];
+        if (frontNow - p.cx < 1.5) col = mix(col, hotC, 0.55); // the playhead burns
+        col = [col[0] * (1 + n * 0.25), col[1] * (1 + n * 0.3), col[2] * (1 + n * 0.3)];
+        a = (0.55 + 0.45 * lit) * (this.playing ? 0.85 + 0.15 * Math.sin(t * 9 + p.ph) : 1);
+      } else {
+        col = dim;
+        a = 0.16 + n * 0.06;
       }
-      if (f.life <= 0 || f.y > h) { this.falling.splice(i, 1); continue; }
-      g.globalAlpha = f.a * Math.min(1, f.life * 1.3);
-      g.fillStyle = f.c;
-      g.fillRect(Math.round(f.x / PX) * PX, Math.round(f.y / PX) * PX, PX, PX);
+      // knocked-away dots cool toward ice, like the other pixels
+      if (disp > 1) col = mix(col, pal(I_HOT, I_HOT), Math.min(0.6, disp / 20));
+      g.globalAlpha = clamp01(a);
+      g.fillStyle = rgb(col);
+      g.fillRect(snap(p.x), snap(p.y), DOT, DOT);
     }
     g.globalAlpha = 1;
 
-    if (reduceMotion) return;
-
-    // bubbles: single bright pixels rising through the blood
-    if (this.playing && Math.random() < dt * 3 && front > 6) {
-      this.bubbles.push({ cx: Math.floor(Math.random() * (front - 3)), y: rows - 1, v: 2 + Math.random() * 3 });
-    }
-    g.fillStyle = 'rgba(255, 150, 140, 0.5)';
-    for (let i = this.bubbles.length - 1; i >= 0; i--) {
-      const b = this.bubbles[i];
-      b.y -= b.v * dt;
-      if (b.y < 1 || b.cx > front) { this.bubbles.splice(i, 1); continue; }
-      g.fillRect(x0 + b.cx * PX, top + Math.round(b.y) * PX, PX, PX);
-    }
-
-    // splash: a sudden jump throws a few loose blood pixels off the front
-    if (Math.abs(this.speed) > 0.9 && level > 0.01 && Math.random() < dt * 30) {
-      this.splash.push({
-        x: x0 + front * PX, y: top + Math.random() * th,
-        vx: (Math.random() - 0.3) * 30 * Math.sign(this.speed), vy: -15 - Math.random() * 25, life: 1,
-      });
-    }
-    for (let i = this.splash.length - 1; i >= 0; i--) {
-      const s = this.splash[i];
-      s.life -= dt * 2.2;
-      if (s.life <= 0) { this.splash.splice(i, 1); continue; }
-      s.vy += 110 * dt;
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
-      g.globalAlpha = s.life;
-      g.fillStyle = 'rgb(180, 18, 26)';
-      g.fillRect(Math.round(s.x / PX) * PX, Math.round(s.y / PX) * PX, PX, PX);
+    // the old strip burning up: each dot flashes white-hot, then rises as an ember and goes out
+    for (let i = this.burning.length - 1; i >= 0; i--) {
+      const b = this.burning[i];
+      let col;
+      if (b.wait > 0) {
+        b.wait -= dt;
+        col = mix(rowCol[1], SPARK, Math.min(0.5, 0.15 + (0.22 - b.wait) * 1.5)); // heating up before it goes
+      } else {
+        if (b.rises) {
+          b.vy -= 25 * dt; // hot air: it speeds up a little as it rises
+          b.vx += (Math.random() - 0.5) * 30 * dt;
+        }
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.life -= dt * b.rate;
+        col = b.life > 0.6 ? mix(EMBER, SPARK, (b.life - 0.6) / 0.4) : mix(ASH, EMBER, b.life / 0.6);
+      }
+      if (b.life <= 0 || b.y < -4) { this.burning.splice(i, 1); continue; }
+      if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
+      g.globalAlpha = clamp01(b.life * 1.2) * 0.7 * (0.85 + 0.15 * Math.sin(t * 30 + b.ph));
+      g.fillStyle = rgb(col);
+      g.fillRect(snap(b.x), snap(b.y), DOT, DOT);
     }
     g.globalAlpha = 1;
   }

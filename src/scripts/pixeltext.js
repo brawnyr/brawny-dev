@@ -56,7 +56,10 @@ export const ICONS = {
 export class PixelText {
   constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
     family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal', rainbow = false,
-    bitmap = false } = {}) {
+    bitmap = false, steady = false } = {}) {
+    // steady: when the text changes, pixels that stay lit stay put, new ones appear in place and
+    // the rest just go out. For counters (the time): no pixels flying between digits.
+    this.steady = steady;
     // rainbow: neutral colours that ignore fire / ice / green (the loops / videos selector)
     this.rainbow = rainbow;
     // bitmap: text drawn from the hand-made 5x7 pixel font (pixelfont.js), like the recorder and
@@ -213,11 +216,26 @@ export class PixelText {
     this.setPoints(pts, cols, rows);
   }
 
+  // a steady change: keep pixels whose spot is still lit, light the new spots in place, drop the rest
+  setSteady(pts, c, pad) {
+    const byHome = new Map(this.parts.map((p) => [`${p.hx},${p.hy}`, p]));
+    this.parts = pts.map(([tx, ty]) => {
+      const hx = pad + tx * c, hy = pad + ty * c;
+      const kept = byHome.get(`${hx},${hy}`);
+      if (kept) return kept;
+      const p = this.spawn(hx, hy);
+      p.x = hx; p.y = hy;
+      return p;
+    });
+  }
+
   setPoints(pts, cols, rows) {
     const c = this.cell, pad = this.pad;
     this.host.style.width = `${cols * c}px`;
     this.widthPx = Math.max(1, cols * c);
     this.host.style.height = `${rows * c}px`;
+
+    if (this.steady && this.formed) return this.setSteady(pts, c, pad);
 
     const old = this.parts;
     const used = new Uint8Array(old.length);
