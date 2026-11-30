@@ -13,6 +13,15 @@ import { Swiper } from './swiper.js';
 const VOL_STORE = 'brawny.volume';
 const HEADROOM = 0.84; // ≈ -1.5 dB
 const FADE_IN = 0.03, FADE_OUT = 0.04; // seconds: tiny fades so start/stop never pop
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+// when it went up: "nov 29 9:28pm", with the year once it isn't this year
+const when = (iso) => {
+  const d = new Date(iso);
+  if (!iso || isNaN(d)) return '';
+  const h = d.getHours() % 12 || 12, m = String(d.getMinutes()).padStart(2, '0');
+  const year = d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : '';
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}${year} ${h}:${m}${d.getHours() < 12 ? 'am' : 'pm'}`;
+};
 const fmt = (s) => {
   if (!isFinite(s) || s < 0) return '0:00';
   const m = Math.floor(s / 60);
@@ -30,6 +39,7 @@ export function startPlayer(root) {
 
   const blood = new BloodBar($('.blood'));
   const timePix = new PixelText(timeHost, { cell: 1.5, glyph: 13, pad: 16, weight: 700, idleWarm: 0 });
+  const datePix = new PixelText($('.pick-date'), { cell: 1.5, glyph: 11, pad: 16, weight: 600, idleWarm: 0 });
 
   // the title: swipe it for the other loops, newest first; tap it to play / pause
   const picker = new Swiper($('.pick'), {
@@ -97,7 +107,7 @@ export function startPlayer(root) {
     blood.setPlaying(on);
     showPlayIcon(on);
     playPix.heat = on ? 0.6 : 0;
-    prevPix.heat = nextPix.heat = timePix.heat = on ? 0.5 : 0;
+    prevPix.heat = nextPix.heat = timePix.heat = datePix.heat = on ? 0.5 : 0;
     // one global mode for the whole page: ice when idle, fire while playing
     document.dispatchEvent(new CustomEvent('brawny:playing', { detail: { on, item: cur } }));
     heatPicker();
@@ -120,7 +130,9 @@ export function startPlayer(root) {
     stopAll();
     cur = item;
     picker.show(items.indexOf(item));
-    titleSr.textContent = item.title;
+    const added = when(item.added);
+    datePix.setText(added);
+    titleSr.textContent = added ? `${item.title}, added ${added}` : item.title;
     if (hasMS) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: item.title,

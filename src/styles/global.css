@@ -99,7 +99,9 @@ body {
 
 .player .now { min-width: 0; display: grid; gap: 8px; }
 /* title: swipe / drag it left or right for the other loops; tap to play / pause */
-.player .pick { position: relative; justify-self: start; }
+.player .pick { position: relative; justify-self: start; display: flex; align-items: center; gap: 2px; }
+/* when the loop went up, beside its title */
+.player .pick .pick-date { pointer-events: none; }
 .player .pick .pick-title {
   width: auto; height: auto;
   border-radius: 0;
