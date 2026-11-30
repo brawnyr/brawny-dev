@@ -33,7 +33,7 @@ export function startPlayer(root) {
 
   // the title: swipe it for the other loops, newest first; tap it to play / pause
   const picker = new Swiper($('.pick'), {
-    onPick: (i) => { if (items[i] && items[i] !== cur) select(items[i], isPlaying()); }, // keeps playing if it was
+    onPick: (i) => { if (items[i] && items[i] !== cur) select(items[i], false); }, // stops: tap the title to play it
     onTap: () => toggle(),
   });
   const fillPicker = () => picker.setItems(items.map((t) => t.title), Math.max(0, items.indexOf(cur)));
