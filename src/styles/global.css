@@ -126,19 +126,18 @@ body {
 .player .volume:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
 
 @media (max-width: 560px) {
-  /* phones: the buttons sit about a third of the way up the screen, where a thumb rests
-     when holding the phone; the blood runs along the bottom. The player is see-through at
-     the top, so the jungle carries on behind the buttons. */
-  :root { --player-h: max(260px, 40vh); --player-h: max(260px, 40dvh); }
+  /* phones: the buttons right at the bottom, just above the blood, easy to reach; the
+     player fades in from see-through so the jungle runs down behind them */
+  :root { --player-h: 150px; }
   .player {
     grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr auto;
-    grid-template-areas: "controls" "." "bar";
+    grid-template-rows: auto auto;
+    grid-template-areas: "controls" "bar";
     justify-items: center;
-    align-content: stretch;
-    gap: 0;
-    padding: 26px 14px 16px;
-    background: linear-gradient(180deg, transparent, rgba(12, 7, 7, 0.7) 55%, rgba(12, 7, 7, 0.92));
+    align-content: end;
+    gap: 10px;
+    padding: 0 14px 18px;
+    background: linear-gradient(180deg, transparent, rgba(12, 7, 7, 0.75) 40%, rgba(12, 7, 7, 0.92));
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
