@@ -11,6 +11,9 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* no blue flash over whatever a finger taps */
+html { -webkit-tap-highlight-color: transparent; }
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -93,6 +96,9 @@ body {
 .player button:hover:not(:disabled) { background: rgba(236, 223, 196, 0.06); color: var(--bone); }
 .player button:active:not(:disabled) { transform: scale(0.94); }
 .player button:disabled { opacity: 0.3; cursor: default; }
+/* no focus box after a click or tap; from the keyboard, the same dashed ice ring as the title */
+.player button:focus:not(:focus-visible), .player .volume:focus:not(:focus-visible) { outline: none; }
+.player .controls button:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
 .player .play { width: 66px; height: 66px; }
 .player button:hover:not(:disabled) { background: none; }
 .player .icon { display: block; }
