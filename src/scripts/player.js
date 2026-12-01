@@ -41,17 +41,17 @@ export function startPlayer(root) {
   const hasMS = 'mediaSession' in navigator;
 
   const blood = new BloodBar($('.blood'));
-  // time and date in the chunky bitmap pixel font, same size as the recorder's labels
+  // the time in the chunky bitmap pixel font, same size as the recorder's labels
   const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
-  const datePix = new PixelText($('.pick-date'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, repel: 1.6 });
 
   // the title: the current loop; tap it to play / pause
   const title = new LoopTitle($('.pick-title'), { onTap: () => { tap(15); toggle(); } });
   const heatPicker = () => title.heat(isPlaying());
 
-  // the orb opens every loop in one list, newest first; picking one plays it
-  const orbBtn = document.querySelector('.orb');
-  const orb = orbBtn && new Orb(orbBtn);
+  // the orb is the play button: ice while paused, fire while playing (it follows the
+  // brawny:playing event itself). Hold it for the list of every loop, newest first;
+  // picking one plays it and the list goes away.
+  const orb = new Orb(btnPlay);
   const toList = (item) => items.length - 1 - items.indexOf(item); // list runs newest first
   const list = new LoopList({
     onPick: (li) => {
@@ -63,39 +63,30 @@ export function startPlayer(root) {
     },
     onClose: () => closeList(),
   });
-  list.setItems(items.slice().reverse().map((t) => ({ title: t.title, date: when(t.added) })));
+  list.setItems(items.slice().reverse().map((t) => ({ title: t.title })));
   function openList() {
     list.setCurrent(toList(cur));
     list.open();
-    orb?.setOpen(true);
-    orbBtn?.classList.add('docked');
-    orbBtn?.setAttribute('aria-expanded', 'true');
+    orb.setOpen(true);
+    orb.learned();
+    btnPlay.setAttribute('aria-expanded', 'true');
   }
   function closeList() {
+    if (!list.isOpen) return;
     list.close();
-    orb?.setOpen(false);
-    orbBtn?.classList.remove('docked');
-    orbBtn?.setAttribute('aria-expanded', 'false');
-    if (document.activeElement && list.root.contains(document.activeElement)) orbBtn?.focus({ preventScroll: true });
+    orb.setOpen(false);
+    btnPlay.setAttribute('aria-expanded', 'false');
+    if (document.activeElement && list.root.contains(document.activeElement)) btnPlay.focus({ preventScroll: true });
   }
-  orbBtn?.addEventListener('click', () => (list.isOpen ? closeList() : openList()));
 
-  // pixel buttons: the play button is a ring of pixels around a triangle that
-  // re-forms into pause bars; prev / next are small pixel glyphs
-  const RING = 31, ring = ICONS.ring(RING, 15);
-  const inRing = (pts, dx = 0) => [...ring.ring, ...pts.map(([x, y]) => [x + ring.offset + dx, y + ring.offset])];
-  const playPix = new PixelText($('.play .icon'), { cell: 2, glyph: RING, pad: 18, repel: 0.5, embers: 0.5, idleWarm: 0, ignite: 0.25 });
+  // prev / next: small pixel glyphs either side of the orb
   const prevPix = new PixelText($('.prev .icon'), { cell: 2, glyph: 13, pad: 16, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25 });
   const nextPix = new PixelText($('.next .icon'), { cell: 2, glyph: 13, pad: 16, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25 });
-  const showPlayIcon = (on) =>
-    on ? playPix.setShape('pause', inRing(ICONS.pause()), RING, RING)
-       : playPix.setShape('play', inRing(ICONS.play(), 1), RING, RING);
-  showPlayIcon(false);
   prevPix.setShape('prev', ICONS.prev(), 13, 13);
   nextPix.setShape('next', ICONS.next(), 13, 13);
 
   if (!items.length) {
-    [btnPlay, btnPrev, btnNext, orbBtn].forEach((b) => b && (b.disabled = true));
+    [btnPlay, btnPrev, btnNext].forEach((b) => (b.disabled = true));
     return;
   }
 
@@ -156,9 +147,7 @@ export function startPlayer(root) {
     btnPlay.setAttribute('aria-label', on ? 'Pause' : 'Play');
     if (hasMS) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
     blood.setPlaying(on);
-    showPlayIcon(on);
-    playPix.heat = on ? 0.6 : 0;
-    prevPix.heat = nextPix.heat = timePix.heat = datePix.heat = on ? 0.5 : 0;
+    prevPix.heat = nextPix.heat = timePix.heat = on ? 0.5 : 0;
     // one global mode for the whole page: ice when idle, fire while playing
     document.dispatchEvent(new CustomEvent('brawny:playing', { detail: { on, item: cur } }));
     heatPicker();
@@ -182,8 +171,8 @@ export function startPlayer(root) {
     cur = item;
     title.show(item.title);
     list.setCurrent(toList(item));
+    // the date isn't shown any more; screen readers still hear it
     const added = when(item.added);
-    datePix.setText(added);
     titleSr.textContent = added ? `${item.title}, added ${added}` : item.title;
     if (hasMS) {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -289,8 +278,45 @@ export function startPlayer(root) {
   const next = () => step(1);
   const prev = () => (!isLoop() && audio.currentTime > 3 ? (audio.currentTime = 0) : step(-1));
 
-  // a small tap under the finger on phones: firm for play / pause, lighter for the arrows
-  btnPlay.addEventListener('click', () => { tap(15); toggle(); });
+  // the orb: a tap plays / pauses; a hold (it charges while held) brings up every loop.
+  // A small tap under the finger on phones: firm for play / pause, lighter for the arrows,
+  // and one when the list pops up.
+  const HOLD = 380; // ms
+  let holdTimer = 0, held = false, down = null;
+  const cancelHold = () => { clearTimeout(holdTimer); orb.setCharge(false); down = null; };
+  btnPlay.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    held = false;
+    down = { x: e.clientX, y: e.clientY };
+    orb.setCharge(true);
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      held = true;
+      orb.setCharge(false);
+      tap(22);
+      if (list.isOpen) closeList(); else openList();
+    }, HOLD);
+  });
+  // sliding the finger off it means it wasn't a hold
+  btnPlay.addEventListener('pointermove', (e) => {
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 14) cancelHold();
+  });
+  btnPlay.addEventListener('pointerup', cancelHold);
+  btnPlay.addEventListener('pointercancel', cancelHold);
+  btnPlay.addEventListener('pointerleave', cancelHold);
+  btnPlay.addEventListener('click', () => {
+    if (held) { held = false; return; } // the hold already did its thing
+    tap(15);
+    toggle();
+  });
+  // on a computer, right-click opens it too; from the keyboard, arrow up
+  btnPlay.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (!held && !list.isOpen) openList();
+  });
+  btnPlay.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp' && !list.isOpen) { e.preventDefault(); e.stopPropagation(); openList(); }
+  });
   btnNext.addEventListener('click', () => { tap(10); next(); });
   btnPrev.addEventListener('click', () => { tap(10); prev(); });
   audio.addEventListener('play', () => setPlaying(true));

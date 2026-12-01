@@ -1,20 +1,20 @@
-// Every loop in one vertical list, newest first, opened from the orb. Built for a long list:
+// Every loop in one vertical list, newest first (the first one ever at the bottom), popped up
+// by holding the orb. Built for a long list:
 // - only the rows on screen exist, so 500 loops scroll as smoothly as 5
 // - the rail on the right drags straight to anywhere, with a bubble saying where you'll land
 // - it opens on the loop you're on
-// Tap a row to play it. Tap the orb again, tap outside the list or press Esc to close.
+// Tap a row to play it and the list goes away. Tap outside the list or press Esc to close it.
 // From the keyboard: up / down, page up / down, home / end, enter to play.
 
 import { textShape } from './pixelfont.js';
 
-const ROW = 60; // px per row: an easy target for a thumb
+const ROW = 56; // px per row: an easy target for a thumb
 const BUFFER = 6; // rows kept drawn above and below the visible ones
-const TITLE = 3, DATE = 2; // pixel cell sizes for the title and the date
+const TITLE = 3; // pixel cell size for the names
 
 // the same palettes as the kinetic pixels: the loop you're on burns, the rest are ice
 const FIRE = [[255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
 const ICE = [[120, 200, 255], [88, 168, 255], [176, 228, 255], [64, 140, 240]];
-const BONE = [[185, 171, 142], [160, 148, 122], [205, 192, 164]];
 const MARK = [[255, 200, 87], [255, 154, 60], [255, 106, 43]];
 // the rail's thumb: a pill of fire pixels, hotter at the top
 const THUMB_CELL = 3, THUMB_COLS = 5, THUMB_ROWS = 15;
@@ -185,14 +185,11 @@ export class LoopList {
         if ((x === 0 || x === 2) && (y === 0 || y === 2)) continue;
         const c = MARK[(hash(x, y + i) * MARK.length) | 0];
         g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-        g.fillRect(14 + x * 3, 15 + y * 3, 2, 2);
+        g.fillRect(14 + x * 3, h / 2 - 4 + y * 3, 2, 2);
       }
     }
-    // the title, and the date it went up under it (side by side, the chunky letters run out
-    // of room on a phone, same as in the player)
-    const titleY = 7, dateY = titleY + 8 * TITLE + 5;
-    drawText(g, fits(item.title, TITLE, right - left), left, titleY, TITLE, cur ? FIRE : ICE, cur ? 1 : 0.88, i * 13);
-    if (item.date) drawText(g, fits(item.date, DATE, right - left), left, dateY, DATE, BONE, cur ? 0.85 : 0.55, i * 7);
+    // the name, centred in the row
+    drawText(g, fits(item.title, TITLE, right - left), left, (h - 7 * TITLE) / 2, TITLE, cur ? FIRE : ICE, cur ? 1 : 0.88, i * 13);
   }
 
   // ---- keyboard ----

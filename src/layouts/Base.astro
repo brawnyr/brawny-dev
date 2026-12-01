@@ -33,19 +33,16 @@ const {
 
     <slot />
 
-    <!-- the orb: tap it for the list of every loop -->
-    <button class="orb" aria-label="All loops" aria-haspopup="listbox" aria-expanded="false"></button>
-
     <div class="player" id="player" data-tracks={JSON.stringify(tracks)} role="region" aria-label="Music player">
       <div class="controls">
         <button class="prev" aria-label="Previous track"><span class="icon"></span></button>
-        <button class="play" aria-label="Play"><span class="icon"></span></button>
+        <!-- the orb: tap to play / pause, hold for the list of every loop -->
+        <button class="play orb" aria-label="Play" aria-description="Hold for every loop" aria-haspopup="listbox" aria-expanded="false" aria-keyshortcuts="ArrowUp"></button>
         <button class="next" aria-label="Next track"><span class="icon"></span></button>
       </div>
       <div class="now">
         <div class="pick">
           <button class="pick-title"><span></span></button>
-          <span class="pick-date" aria-hidden="true"></span>
         </div>
         <span class="now-sr sr" aria-live="polite"></span>
         <div class="bar" aria-hidden="true"><canvas class="blood"></canvas></div>

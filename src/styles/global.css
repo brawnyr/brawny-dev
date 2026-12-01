@@ -83,7 +83,15 @@ body {
   background: linear-gradient(180deg, rgba(16, 10, 9, 0.78), rgba(12, 7, 7, 0.94));
   backdrop-filter: blur(14px) saturate(1.2);
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
-  border-top: 1px solid rgba(255, 106, 43, 0.12);
+}
+/* no line where the jungle meets the player: the dark just fades in above it */
+.player::before {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 100%;
+  height: 48px;
+  background: linear-gradient(180deg, transparent, rgba(16, 10, 9, 0.78));
+  pointer-events: none;
 }
 .player .controls { display: flex; align-items: center; gap: 8px; }
 .player button {
@@ -103,7 +111,6 @@ body {
 /* no focus box after a click or tap; from the keyboard, the same dashed ice ring as the title */
 .player button:focus:not(:focus-visible), .player .volume:focus:not(:focus-visible) { outline: none; }
 .player .controls button:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
-.player .play { width: 66px; height: 66px; }
 .player .prev, .player .next { width: 56px; height: 56px; }
 .player button:hover:not(:disabled) { background: none; }
 .player .icon { display: block; }
@@ -111,8 +118,6 @@ body {
 .player .now { min-width: 0; display: grid; gap: 8px; }
 /* title: the current loop; tap to play / pause */
 .player .pick { position: relative; justify-self: start; display: flex; align-items: center; gap: 12px; }
-/* when the loop went up, beside its title */
-.player .pick .pick-date { cursor: default; }
 .player .pick .pick-title {
   width: auto; height: auto;
   border-radius: 0;
@@ -143,8 +148,7 @@ body {
     gap: 4px;
   }
   .player .now { display: contents; }
-  /* the date goes under the title: side by side, the chunky letters run out of room */
-  .player .pick { grid-area: title; justify-self: center; flex-direction: column; gap: 0; }
+  .player .pick { grid-area: title; justify-self: center; }
   .player .pick .pick-title { padding: 6px 4px; }
   .player .controls { grid-area: controls; gap: 18px; }
   .player .bar { grid-area: bar; justify-self: stretch; }
@@ -152,30 +156,17 @@ body {
   .player .volume { display: none; } /* phones: hardware volume buttons */
 }
 
-/* the orb: a ball of fire pixels between the jungle's two sides; tap it for every loop.
-   While the list is open it rises to sit above it, smaller, and closes it when tapped. */
-.orb {
-  position: fixed;
-  z-index: 30;
-  left: 50%;
-  top: calc((100vh - var(--player-h)) / 2);
-  top: calc((100dvh - var(--player-h)) / 2);
-  width: 84px; height: 84px;
-  margin: -42px 0 0 -42px;
+/* the orb: the play button, a ball of ice pixels that catches fire while playing.
+   Hold it for the list of every loop. Its canvas overflows the button for embers / frost. */
+.player .orb {
+  position: relative;
+  width: 72px; height: 72px;
   padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 90, 30, 0.13), transparent 70%);
-  cursor: pointer;
-  transition: top 0.32s cubic-bezier(0.3, 1.3, 0.5, 1), transform 0.32s cubic-bezier(0.3, 1.3, 0.5, 1);
+  touch-action: none;
 }
-.orb.docked { top: 52px; transform: scale(0.7); }
-.orb:active { transform: scale(0.93); }
-.orb.docked:active { transform: scale(0.66); }
-.orb:disabled { display: none; }
-.orb:focus:not(:focus-visible) { outline: none; }
-.orb:focus-visible { outline: 1px dashed rgba(255, 170, 110, 0.6); outline-offset: 6px; }
-.orb-canvas { position: absolute; pointer-events: none; filter: drop-shadow(0 0 6px rgba(255, 80, 30, 0.55)); }
+.player .orb:active:not(:disabled) { transform: scale(0.95); }
+.orb-canvas { position: absolute; pointer-events: none; filter: drop-shadow(0 0 6px rgba(80, 160, 255, 0.5)); transition: filter 0.3s; }
+.player.playing .orb-canvas { filter: drop-shadow(0 0 6px rgba(255, 80, 30, 0.55)); }
 
 /* the list of every loop: covers the page above the player, so play / pause stays in reach */
 .loops {
@@ -191,11 +182,11 @@ body {
 .loops.open { opacity: 1; }
 .loops-panel {
   position: absolute;
-  left: 50%; top: 96px;
-  max-height: calc(100% - 110px);
+  left: 50%; bottom: 14px;
+  max-height: calc(100% - 28px);
   width: min(460px, calc(100vw - 16px));
-  transform: translateX(-50%) translateY(-10px) scale(0.97);
-  transform-origin: 50% 0;
+  transform: translateX(-50%) translateY(14px) scale(0.96);
+  transform-origin: 50% 100%; /* it rises out of the orb below it */
   transition: transform 0.24s cubic-bezier(0.3, 1.3, 0.5, 1);
   border: 1px solid rgba(255, 106, 43, 0.2);
   border-radius: 10px;
@@ -215,7 +206,7 @@ body {
 .loops-scroll::-webkit-scrollbar { display: none; }
 .loops-panel.long .loops-scroll { right: 30px; }
 .loops-space { position: relative; }
-.loop-row { position: absolute; left: 0; right: 0; top: 0; height: 60px; cursor: pointer; }
+.loop-row { position: absolute; left: 0; right: 0; top: 0; height: 56px; cursor: pointer; }
 .loop-row canvas { display: block; pointer-events: none; }
 .loop-row.current { background: rgba(255, 90, 40, 0.06); }
 .loop-row.active { background: rgba(255, 120, 60, 0.11); }
@@ -253,5 +244,5 @@ body {
 .loops-bubble.show { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
-  .orb, .loops, .loops-panel { transition: none; }
+  .loops, .loops-panel, .orb-canvas { transition: none; }
 }
