@@ -1,6 +1,6 @@
 // Swiper: the one title in the player (the current loop). Swipe / drag it
-// left or right to move through them, newest first: the word's pixels fly off with
-// your finger and the next one streams in from the other side. Mouse wheel and the
+// left or right to move through them, newest first: the word changes in place, its
+// pixels re-forming into the next title the way the date does. Mouse wheel and the
 // arrow keys work too. Tap it to play / pause.
 //
 // Nothing says "swipe": now and then the word's pixels stretch and peel toward the
@@ -19,7 +19,7 @@ export class Swiper {
     this.host = this.btn.querySelector('span');
     // big pad: swiped / tugged pixels travel far, and must never hit the canvas edge
     // the bitmap pixel font at the recorder's big size: chunky pixels read better than fine ones
-    this.title = new PixelText(this.host, { cell: 4, glyph: 8, pad: 170, bleed: true, idleWarm: 0, bitmap: true });
+    this.title = new PixelText(this.host, { cell: 4, glyph: 8, pad: 170, bleed: true, idleWarm: 0, ignite: 0.25, bitmap: true });
     this.titles = [];
     this.index = 0;
     this.onPick = onPick;
@@ -67,8 +67,8 @@ export class Swiper {
       setTimeout(() => (this.justDragged = false), 0);
       const step = dx < 0 ? 1 : -1;
       if (Math.abs(dx) > COMMIT && this.can(step)) {
-        place(0, false);
-        this.go(step, dx);
+        place(0, true); // slide back while the word re-forms
+        this.go(step);
       } else {
         place(0, true); // spring back
       }
@@ -96,11 +96,11 @@ export class Swiper {
   // titles run newest first, left to right: step +1 = older (data index - 1)
   can(step) { return this.titles.length > 1 && this.index - step >= 0 && this.index - step < this.titles.length; }
 
-  step(step) { if (this.can(step)) this.go(step, 0); }
+  step(step) { if (this.can(step)) this.go(step); }
 
-  go(step, carry) {
+  go(step) {
     this.index -= step;
-    this.title.swapTo(this.titles[this.index], -step, carry);
+    this.title.setText(this.titles[this.index]);
     this.label();
     this.busyUntil = performance.now() + 2500;
     if (!this.swiped) {

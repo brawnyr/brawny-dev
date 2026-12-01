@@ -8,7 +8,7 @@
 // Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets) and
 // e-pentatonic-fretboard (inlined). Each project keeps its own copy on purpose, but fixes and
 // improvements go into all of them. Only this site's own options (rainbow, steady, bitmap,
-// swapTo / tug for swiping) stay here alone.
+// tug for the swipe hint) stay here alone.
 
 import { subscribe, unsubscribe, reduceMotion, fit } from './ticker.js';
 import { textShape } from './pixelfont.js';
@@ -61,7 +61,10 @@ export const ICONS = {
 export class PixelText {
   constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
     family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal', rainbow = false,
-    bitmap = false, steady = false, dot = 0 } = {}) {
+    bitmap = false, steady = false, dot = 0, ignite = 1 } = {}) {
+    // ignite: how long an idleWarm < 1 shape takes to catch fire / freeze, as a multiple of the
+    // usual (~1 s). The player's words use a short one so play / pause lands at once.
+    this.ignite = ignite;
     this.dot = dot; // square size in px; 0 = cell minus a one-pixel gap (solid below 3px cells on 1x screens)
     // steady: when the text changes, pixels that stay lit stay put, new ones appear in place and
     // the rest just go out. For counters (the time): no pixels flying between digits.
@@ -185,31 +188,6 @@ export class PixelText {
     this.setPoints(pts, cols, rows);
   }
 
-  // swipe to a new word: the old pixels fly off in the swipe direction (dir -1 left,
-  // +1 right) and the new word streams in from the other side. `carry` is how far the
-  // host was dragged, so the old pixels leave from where the finger left them.
-  async swapTo(text, dir, carry = 0) {
-    if (text === this.key) return;
-    this.key = text;
-    try { await document.fonts.load(`${this.fontStyle} ${this.weight} ${this.glyph}px ${this.family}`, text); } catch {}
-    if (text !== this.key) return;
-    const kick = this.em / 55;
-    for (const p of this.parts) {
-      p.x += carry;
-      p.life = 1;
-      p.merge = false;
-      p.fly = true;
-      p.vx += dir * (300 + Math.random() * 220) * kick;
-      p.vy += (Math.random() - 0.5) * 50 * kick;
-      this.dying.push(p);
-    }
-    this.parts = [];
-    this.enter = -dir * this.em * 1.6;
-    const { pts, cols, rows } = this.rasterize(text);
-    this.setPoints(pts, cols, rows);
-    this.enter = 0;
-  }
-
   // a nudge toward a side (dir -1 / +1): pixels on that side stretch out and a few
   // peel away, then the springs pull them home. Hints "there's more this way".
   tug(dir, strength = 1) {
@@ -304,9 +282,8 @@ export class PixelText {
     let x = hx, y = hy;
     if (!reduceMotion) {
       const a = Math.random() * Math.PI * 2;
-      const d = this.enter ? em * (0.1 + Math.random() * 0.5)
-        : this.formed ? em * (0.1 + Math.random() * 0.4) : em * (0.3 + Math.random() * 1.1);
-      x = hx + Math.cos(a) * d + (this.enter || 0);
+      const d = this.formed ? em * (0.1 + Math.random() * 0.4) : em * (0.3 + Math.random() * 1.1);
+      x = hx + Math.cos(a) * d;
       y = hy + Math.sin(a) * d * 0.6;
     }
     return {
@@ -339,7 +316,7 @@ export class PixelText {
     const cool = em * 0.45;
     const goal = heat > 0 ? 1 : this.idleWarm;
     if (reduceMotion) this.warm = goal;
-    else this.warm += (goal - this.warm) * (1 - Math.exp(-dt / (goal > this.warm ? 0.35 : 0.6)));
+    else this.warm += (goal - this.warm) * (1 - Math.exp(-dt / ((goal > this.warm ? 0.35 : 0.6) * this.ignite)));
     const warm = this.warm, sweep = this.idleWarm < 1;
     if (sweep) this.host.classList.toggle('frozen', warm < 0.4);
     // frozen pixels don't throw embers or bleed
@@ -412,8 +389,7 @@ export class PixelText {
         p.life -= dt * 1.4;
       }
       if (p.life <= 0 || reduceMotion) { this.dying.splice(i, 1); continue; }
-      const dd = p.fly ? Math.exp(-3 * dt) : damp; // swiped-away pixels glide further
-      p.vx *= dd; p.vy *= dd;
+      p.vx *= damp; p.vy *= damp;
       p.x += p.vx * dt; p.y += p.vy * dt;
       let col;
       if (p.merge) {

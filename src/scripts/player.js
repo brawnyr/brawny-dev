@@ -39,8 +39,8 @@ export function startPlayer(root) {
 
   const blood = new BloodBar($('.blood'));
   // time and date in the chunky bitmap pixel font, same size as the recorder's labels
-  const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, bitmap: true, steady: true });
-  const datePix = new PixelText($('.pick-date'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, bitmap: true, repel: 1.6 });
+  const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
+  const datePix = new PixelText($('.pick-date'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, repel: 1.6 });
 
   // the title: swipe it for the other loops, newest first; tap it to play / pause
   const picker = new Swiper($('.pick'), {
@@ -54,9 +54,9 @@ export function startPlayer(root) {
   // re-forms into pause bars; prev / next are small pixel glyphs
   const RING = 31, ring = ICONS.ring(RING, 15);
   const inRing = (pts, dx = 0) => [...ring.ring, ...pts.map(([x, y]) => [x + ring.offset + dx, y + ring.offset])];
-  const playPix = new PixelText($('.play .icon'), { cell: 2, glyph: RING, pad: 18, repel: 0.5, embers: 0.5, idleWarm: 0 });
-  const prevPix = new PixelText($('.prev .icon'), { cell: 1.5, glyph: 13, pad: 14, repel: 0.6, embers: 0.4, idleWarm: 0 });
-  const nextPix = new PixelText($('.next .icon'), { cell: 1.5, glyph: 13, pad: 14, repel: 0.6, embers: 0.4, idleWarm: 0 });
+  const playPix = new PixelText($('.play .icon'), { cell: 2, glyph: RING, pad: 18, repel: 0.5, embers: 0.5, idleWarm: 0, ignite: 0.25 });
+  const prevPix = new PixelText($('.prev .icon'), { cell: 1.5, glyph: 13, pad: 14, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25 });
+  const nextPix = new PixelText($('.next .icon'), { cell: 1.5, glyph: 13, pad: 14, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25 });
   const showPlayIcon = (on) =>
     on ? playPix.setShape('pause', inRing(ICONS.pause()), RING, RING)
        : playPix.setShape('play', inRing(ICONS.play(), 1), RING, RING);

@@ -66,9 +66,32 @@ export function startJungle(canvas) {
   let lastRegrow = 0;
   const mouse = { x: -9999, y: -9999, tx: -9999, ty: -9999, nx: 0, ny: 0, tnx: 0, tny: 0 };
 
-  // global mode: 0 = idle ice, 1 = playing fire
-  let heat = 0, heatTarget = 0;
-  document.addEventListener('brawny:playing', (e) => { heatTarget = e.detail.on ? 1 : 0; });
+  // global mode: 0 = idle ice, 1 = playing fire. A switch is a fast wave that rings out
+  // from the play button: cells flip as it passes, its front burns a bright psychedelic
+  // band and shoves the pixels outward, so play / pause reads at once, then it's done.
+  const WAVE_ON = 0.3, WAVE_OFF = 0.34; // seconds for the wave to cross the whole screen
+  const BAND = 0.14; // width of the wave's bright front, as a share of the screen
+  let heat = 0; // overall level 0..1 (flicker speed, embers), follows the wave
+  let from = 0, to = 0, wave = 1; // the wave goes from → to; progress 0..1
+  let waveX = 0, waveY = 0; // where it starts, CSS px
+  let flickPhase = 0; // flicker clock: advances by speed x dt, so changing speed never jolts it
+  document.addEventListener('brawny:playing', (e) => {
+    const on = e.detail.on ? 1 : 0;
+    if (on === to) return;
+    from = to;
+    to = on;
+    wave = reduce ? 1 : 0;
+    const btn = document.querySelector('.player .play'), c = canvas.getBoundingClientRect();
+    const b = btn && btn.getBoundingClientRect();
+    waveX = b && b.width ? b.left + b.width / 2 - c.left : W / 2;
+    waveY = b && b.width ? b.top + b.height / 2 - c.top : H / 2;
+  });
+  // the front's colours, leading edge → trailing edge: white gold into magenta when it
+  // ignites, white frost into violet when it freezes
+  const FLARE = [
+    [[235, 250, 255], [150, 90, 255]], // to ice
+    [[255, 244, 190], [255, 40, 150]], // to fire
+  ];
 
   const now = () => (reduce ? 1e5 : (performance.now() - t0) / 1000);
   const reach = () => (W < 700 ? 0.22 : W < 1100 ? 0.3 : 0.35);
@@ -281,6 +304,11 @@ export function startJungle(canvas) {
   function put(x, y, r, g, b, a) {
     x |= 0; y |= 0;
     if (x < 0 || y < 0 || x + DOT > img.width || y + DOT > img.height) return;
+    // the wave's front pushes past full brightness; keep every channel in a byte
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    if (a > 255) a = 255;
     const c = ((a & 255) << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255);
     const w = img.width;
     for (let dy = 0; dy < DOT; dy++) {
@@ -294,10 +322,16 @@ export function startJungle(canvas) {
     px32.fill(0);
     const m = heat;
     const gmode = theme.green;
-    const flickSpeed = 1.6 + m * 6;
+    flickPhase += dt * (1.6 + m * 6);
     const R = 80 * dpr, R2 = R * R, PUSH = 18 * dpr;
     const mx = mouse.x * dpr, my = mouse.y * dpr;
     let nLit = 0;
+    // the wave: its front eases out (a quick burst that settles) from the play button
+    const waving = wave < 1;
+    const front = (1 - (1 - wave) ** 2) * (1 + BAND);
+    const OX = waveX * dpr, OY = waveY * dpr;
+    const maxD = Math.hypot(Math.max(OX, W * dpr - OX), Math.max(OY, H * dpr - OY)) || 1;
+    const flare = FLARE[to], SHOVE = 7 * dpr;
 
     for (let cy = 0; cy < GH; cy++) {
       for (let cx = 0; cx < GW; cx++) {
@@ -320,18 +354,36 @@ export function startJungle(canvas) {
         }
         if (!reduce) { x += Math.sin(t * 0.9 + hsh * 50) * 0.6 * dpr; y += Math.cos(t * 0.7 + hsh * 70) * 0.6 * dpr; }
 
-        // ice → fire, dissolving cell by cell
-        const mix = clamp(m * 1.6 - hsh * 0.6 - push * 0.8, 0, 1);
+        // ice ↔ fire: a cell flips when the wave passes it (a ragged edge, not a perfect ring)
+        let w = 1, band = 0;
+        if (waving) {
+          const ddx0 = cx * CELL - OX, ddy0 = cy * CELL - OY, d0 = Math.hypot(ddx0, ddy0) || 1;
+          w = clamp((front - (d0 / maxD) * 0.9 - hsh * 0.1) / BAND, 0, 1);
+          if (w > 0 && w < 1) {
+            band = 1 - Math.abs(w * 2 - 1);
+            x += (ddx0 / d0) * band * SHOVE;
+            y += (ddy0 / d0) * band * SHOVE;
+          }
+        }
+        const mix = clamp(from + (to - from) * w - push * 0.8, 0, 1);
         const vi = (hsh * 3) | 0;
         const ci = ICE[kind][vi], cf = FIRE[kind][vi];
         let rr = ci[0] + (cf[0] - ci[0]) * mix;
         let gg = ci[1] + (cf[1] - ci[1]) * mix;
         let bb = ci[2] + (cf[2] - ci[2]) * mix;
+        if (band > 0) {
+          // the front: a gradient from its leading colour to its trailing one
+          const fa = flare[0], fb = flare[1], k = band * 0.85;
+          rr += (fa[0] + (fb[0] - fa[0]) * w - rr) * k;
+          gg += (fa[1] + (fb[1] - fa[1]) * w - gg) * k;
+          bb += (fa[2] + (fb[2] - fa[2]) * w - bb) * k;
+        }
         // video screen: dissolve into green, cell by cell
         const gm = clamp(gmode * 1.6 - hsh * 0.6, 0, 1);
         if (gm > 0) { const cg = GREEN[kind][vi]; rr += (cg[0] - rr) * gm; gg += (cg[1] - gg) * gm; bb += (cg[2] - bb) * gm; }
-        let bright = reduce ? 1 : 0.8 + 0.2 * Math.sin(t * flickSpeed + hsh * 40);
+        let bright = reduce ? 1 : 0.8 + 0.2 * Math.sin(flickPhase + hsh * 40);
         if (kind === BACK) bright *= BACK_DIM;
+        bright *= 1 + band * 0.6;
         if (push > 0.05) { const k = push * 0.7; rr += (235 - rr) * k; gg += (248 - gg) * k; bb += (255 - bb) * k; }
         put(x, y, rr * bright, gg * bright, bb * bright, a * (0.55 + 0.45 * bright));
         if (kind !== BACK && nLit < lit.length) lit[nLit++] = cy * GW + cx;
@@ -394,7 +446,8 @@ export function startJungle(canvas) {
     mouse.y += (mouse.ty - mouse.y) * 0.12;
     mouse.nx += (mouse.tnx - mouse.nx) * 0.05;
     mouse.ny += (mouse.tny - mouse.ny) * 0.05;
-    heat = reduce ? heatTarget : heat + (heatTarget - heat) * (1 - Math.exp(-dt / (heatTarget > heat ? 0.45 : 0.8)));
+    if (wave < 1) wave = reduce ? 1 : Math.min(1, wave + dt / (to ? WAVE_ON : WAVE_OFF));
+    heat = from + (to - from) * wave;
     host.classList.toggle('hot', heat > 0.5);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);

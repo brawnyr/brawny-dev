@@ -16,7 +16,8 @@ document.addEventListener('brawny:screen', (e) => {
 subscribe({
   frame(dt) {
     if (reduceMotion) { theme.heat = theme.heatTarget; theme.green = theme.greenTarget; return; }
-    theme.heat += (theme.heatTarget - theme.heat) * (1 - Math.exp(-dt / (theme.heatTarget > theme.heat ? 0.45 : 0.8)));
+    // play / pause lands at once: a straight 0.3 s ramp, no long tail
+    theme.heat += Math.max(-dt / 0.3, Math.min(dt / 0.3, theme.heatTarget - theme.heat));
     theme.green += (theme.greenTarget - theme.green) * (1 - Math.exp(-dt / 0.5));
   },
 });
