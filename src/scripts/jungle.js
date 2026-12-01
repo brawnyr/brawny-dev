@@ -66,10 +66,13 @@ export function startJungle(canvas) {
   let lastRegrow = 0;
   const mouse = { x: -9999, y: -9999, tx: -9999, ty: -9999, nx: 0, ny: 0, tnx: 0, tny: 0 };
 
-  // global mode: 0 = idle ice, 1 = playing fire. A switch is a fast wave that rings out
-  // from the play button: cells flip as it passes, its front burns a bright psychedelic
-  // band and shoves the pixels outward, so play / pause reads at once, then it's done.
-  const WAVE_ON = 0.3, WAVE_OFF = 0.34; // seconds for the wave to cross the whole screen
+  // global mode: 0 = idle ice, 1 = playing fire, and each switch reads at once, then it's done.
+  // Play: a fast wave rings out from the play button; cells catch fire as it passes, its
+  // front burns a bright band and shoves the pixels outward (a whoosh).
+  // Pause: no wave. The fire crinkles up: every cell freezes at its own moment, all over at
+  // once, jittering and crackling with a frost-white flash as it goes.
+  const WAVE_ON = 0.3, WAVE_OFF = 0.36; // seconds for the whoosh / the crinkle
+  const CRINKLE = 0.3; // how spread out the cells' freezing moments are
   const BAND = 0.14; // width of the wave's bright front, as a share of the screen
   let heat = 0; // overall level 0..1 (flicker speed, embers), follows the wave
   let from = 0, to = 0, wave = 1; // the wave goes from → to; progress 0..1
@@ -90,10 +93,10 @@ export function startJungle(canvas) {
     waveX = b && b.width ? b.left + b.width / 2 - c.left : W / 2;
     waveY = b && b.width ? b.top + b.height / 2 - c.top : H / 2;
   });
-  // the front's colours, leading edge → trailing edge: white gold into magenta when it
-  // ignites, white frost into violet when it freezes
+  // the flash as a cell flips, start → end: white frost into ice blue when it freezes,
+  // white gold into magenta when it ignites
   const FLARE = [
-    [[235, 250, 255], [150, 90, 255]], // to ice
+    [[244, 252, 255], [150, 210, 255]], // to ice
     [[255, 244, 190], [255, 40, 150]], // to fire
   ];
 
@@ -335,7 +338,7 @@ export function startJungle(canvas) {
     const front = (1 - (1 - wave) ** 2) * (1 + BAND);
     const OX = waveX * dpr, OY = waveY * dpr;
     const maxD = Math.hypot(Math.max(OX, W * dpr - OX), Math.max(OY, H * dpr - OY)) || 1;
-    const flare = FLARE[to], SHOVE = 7 * dpr;
+    const flare = FLARE[to], SHOVE = 7 * dpr, CRUMPLE = 6 * dpr;
 
     for (let cy = 0; cy < GH; cy++) {
       for (let cx = 0; cx < GW; cx++) {
@@ -358,15 +361,25 @@ export function startJungle(canvas) {
         }
         if (!reduce) { x += Math.sin(t * 0.9 + hsh * 50) * 0.6 * dpr; y += Math.cos(t * 0.7 + hsh * 70) * 0.6 * dpr; }
 
-        // ice ↔ fire: a cell flips when the wave passes it (a ragged edge, not a perfect ring)
-        let w = 1, band = 0;
-        if (waving) {
+        // ice ↔ fire: w is how far this cell has flipped (0 → 1), band peaks mid-flip
+        let w = 1, band = 0, crackle = 0;
+        if (waving && to) {
+          // igniting: the cell flips when the wave passes it (a ragged edge, not a perfect ring)
           const ddx0 = cx * CELL - OX, ddy0 = cy * CELL - OY, d0 = Math.hypot(ddx0, ddy0) || 1;
           w = clamp((front - (d0 / maxD) * 0.9 - hsh * 0.1) / BAND, 0, 1);
           if (w > 0 && w < 1) {
             band = 1 - Math.abs(w * 2 - 1);
             x += (ddx0 / d0) * band * SHOVE;
             y += (ddy0 / d0) * band * SHOVE;
+          }
+        } else if (waving) {
+          // freezing: the cell crinkles at its own random moment, wherever it is
+          w = clamp((wave * (1 + CRINKLE) - hash(cx * 7 + 3, cy * 13 + 5) * (1 - 0.15)) / CRINKLE, 0, 1);
+          if (w > 0 && w < 1) {
+            band = 1 - Math.abs(w * 2 - 1);
+            crackle = band;
+            x += (Math.random() - 0.5) * band * CRUMPLE;
+            y += (Math.random() - 0.5) * band * CRUMPLE;
           }
         }
         const mix = clamp(from + (to - from) * w - push * 0.8, 0, 1);
@@ -388,6 +401,8 @@ export function startJungle(canvas) {
         let bright = reduce ? 1 : 0.8 + 0.2 * Math.sin(flickPhase + hsh * 40);
         if (kind === BACK) bright *= BACK_DIM;
         bright *= 1 + band * 0.6;
+        // a freezing cell crackles: it flickers between dim and bright while it flips
+        if (crackle > 0) bright *= 1 - crackle * Math.random() * 0.7;
         if (push > 0.05) { const k = push * 0.7; rr += (235 - rr) * k; gg += (248 - gg) * k; bb += (255 - bb) * k; }
         put(x, y, rr * bright, gg * bright, bb * bright, a * (0.55 + 0.45 * bright));
         if (kind !== BACK && nLit < lit.length) lit[nLit++] = cy * GW + cx;

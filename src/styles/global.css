@@ -111,24 +111,12 @@ body {
 /* no focus box after a click or tap; from the keyboard, the same dashed ice ring as the title */
 .player button:focus:not(:focus-visible), .player .volume:focus:not(:focus-visible) { outline: none; }
 .player .controls button:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
+.player .play { width: 66px; height: 66px; }
 .player .prev, .player .next { width: 56px; height: 56px; }
 .player button:hover:not(:disabled) { background: none; }
 .player .icon { display: block; }
 
 .player .now { min-width: 0; display: grid; gap: 8px; }
-/* title: the current loop; tap to play / pause */
-.player .pick { position: relative; justify-self: start; display: flex; align-items: center; gap: 12px; }
-.player .pick .pick-title {
-  width: auto; height: auto;
-  border-radius: 0;
-  padding: 6px 14px 6px 2px;
-  display: block;
-  cursor: pointer;
-  user-select: none;
-}
-.player .pick .pick-title:active { transform: none; }
-.player .pick button:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
-
 .player .bar { position: relative; height: 18px; cursor: pointer; touch-action: none; }
 /* reaches above the bar: on a loop restart the strip burns up and its embers rise into this */
 .player .bar canvas { position: absolute; left: 0; top: -30px; width: 100%; height: 48px; display: block; pointer-events: none; }
@@ -138,63 +126,43 @@ body {
 .player .volume:focus-visible { outline: 1px dashed rgba(143, 216, 255, 0.6); outline-offset: 4px; }
 
 @media (max-width: 560px) {
-  /* phones: the title centred over the play button, buttons under it, blood along the bottom */
-  :root { --player-h: 196px; }
+  /* phones: the buttons sit about a third of the way up the screen, where a thumb rests
+     when holding the phone; the blood runs along the bottom. The player is see-through at
+     the top, so the jungle carries on behind the buttons. */
+  :root { --player-h: max(260px, 40vh); --player-h: max(260px, 40dvh); }
   .player {
     grid-template-columns: 1fr;
-    grid-template-areas: "title" "controls" "bar";
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "controls" "." "bar";
     justify-items: center;
-    align-content: center;
-    gap: 4px;
+    align-content: stretch;
+    gap: 0;
+    padding: 26px 14px 16px;
+    background: linear-gradient(180deg, transparent, rgba(12, 7, 7, 0.7) 55%, rgba(12, 7, 7, 0.92));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
+  .player::before { display: none; }
   .player .now { display: contents; }
-  .player .pick { grid-area: title; justify-self: center; }
-  .player .pick .pick-title { padding: 6px 4px; }
   .player .controls { grid-area: controls; gap: 18px; }
   .player .bar { grid-area: bar; justify-self: stretch; }
   .player .time { display: none; }
   .player .volume { display: none; } /* phones: hardware volume buttons */
 }
 
-/* the orb: the play button, a ball of ice pixels that catches fire while playing.
-   Hold it for the list of every loop. Its canvas overflows the button for embers / frost. */
-.player .orb {
-  position: relative;
-  width: 72px; height: 72px;
-  padding: 0;
-  touch-action: none;
-}
-.player .orb:active:not(:disabled) { transform: scale(0.95); }
-.orb-canvas { position: absolute; pointer-events: none; filter: drop-shadow(0 0 6px rgba(80, 160, 255, 0.5)); transition: filter 0.3s; }
-.player.playing .orb-canvas { filter: drop-shadow(0 0 6px rgba(255, 80, 30, 0.55)); }
-
-/* the list of every loop: covers the page above the player, so play / pause stays in reach */
+/* every loop in the middle of the screen, newest at the top: scroll it, tap one to play.
+   Its top and bottom edges fade into the jungle. */
 .loops {
   position: fixed;
-  left: 0; right: 0; top: 0; bottom: var(--player-h);
-  z-index: 25;
-  background: rgba(10, 6, 9, 0.55);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  opacity: 0;
-  transition: opacity 0.18s ease;
+  z-index: 5;
+  left: 50%;
+  top: 24px;
+  bottom: calc(var(--player-h) + 8px);
+  width: min(420px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
 }
-.loops.open { opacity: 1; }
-.loops-panel {
-  position: absolute;
-  left: 50%; bottom: 14px;
-  max-height: calc(100% - 28px);
-  width: min(460px, calc(100vw - 16px));
-  transform: translateX(-50%) translateY(14px) scale(0.96);
-  transform-origin: 50% 100%; /* it rises out of the orb below it */
-  transition: transform 0.24s cubic-bezier(0.3, 1.3, 0.5, 1);
-  border: 1px solid rgba(255, 106, 43, 0.2);
-  border-radius: 10px;
-  background: linear-gradient(180deg, rgba(26, 14, 11, 0.93), rgba(14, 9, 8, 0.96));
-  box-shadow: 0 0 40px rgba(255, 80, 30, 0.12);
-  overflow: hidden;
-}
-.loops.open .loops-panel { transform: translateX(-50%); }
 .loops-scroll {
   position: absolute;
   inset: 0;
@@ -204,16 +172,16 @@ body {
   outline: none;
 }
 .loops-scroll::-webkit-scrollbar { display: none; }
-.loops-panel.long .loops-scroll { right: 30px; }
+.loops.long .loops-scroll { right: 30px; }
 .loops-space { position: relative; }
-.loop-row { position: absolute; left: 0; right: 0; top: 0; height: 56px; cursor: pointer; }
+.loop-row { position: absolute; left: 0; right: 0; top: 0; height: 56px; cursor: pointer; border-radius: 2px; }
 .loop-row canvas { display: block; pointer-events: none; }
-.loop-row.current { background: rgba(255, 90, 40, 0.06); }
-.loop-row.active { background: rgba(255, 120, 60, 0.11); }
-@media (hover: hover) { .loop-row:hover { background: rgba(255, 120, 60, 0.08); } }
+.loops-scroll:focus-visible .loop-row.active { background: rgba(255, 120, 60, 0.1); }
+@media (hover: hover) { .loop-row:hover { background: rgba(255, 120, 60, 0.07); } }
+.loop-row:active { background: rgba(255, 120, 60, 0.1); }
 /* the rail: grab and drag straight to anywhere in a long list */
-.loops-rail { position: absolute; top: 10px; bottom: 10px; right: 0; width: 30px; touch-action: none; cursor: grab; display: none; }
-.loops-rail.show { display: block; }
+.loops-rail { position: absolute; top: 40px; bottom: 40px; right: 0; width: 30px; touch-action: none; cursor: grab; display: none; }
+.loops.long .loops-rail { display: block; }
 .loops-rail.drag { cursor: grabbing; }
 .loops-rail::before {
   content: '';
@@ -242,7 +210,3 @@ body {
   border-radius: 2px;
 }
 .loops-bubble.show { opacity: 1; }
-
-@media (prefers-reduced-motion: reduce) {
-  .loops, .loops-panel, .orb-canvas { transition: none; }
-}
