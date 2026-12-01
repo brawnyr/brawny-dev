@@ -61,7 +61,11 @@ export const ICONS = {
 export class PixelText {
   constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
     family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal', rainbow = false,
-    bitmap = false, steady = false, dot = 0, ignite = 1 } = {}) {
+    bitmap = false, steady = false, dot = 0, ignite = 1, alive = 0 } = {}) {
+    // alive: the shape never fully rests. Each pixel wanders a little around its spot on its own
+    // slow path and the whole shape breathes, a touch livelier while playing (the player buttons).
+    // 1 = the usual amount; 0 = still.
+    this.alive = alive;
     // ignite: how long an idleWarm < 1 shape takes to catch fire / freeze, as a multiple of the
     // usual (~1 s). The player's words use a short one so play / pause lands at once.
     this.ignite = ignite;
@@ -211,6 +215,7 @@ export class PixelText {
     const c = this.cell, pad = this.pad;
     this.host.style.width = `${cols * c}px`;
     this.widthPx = Math.max(1, cols * c);
+    this.heightPx = Math.max(1, rows * c);
     this.host.style.height = `${rows * c}px`;
 
     if (this.steady && this.formed) return this.setSteady(pts, c, pad);
@@ -308,8 +313,19 @@ export class PixelText {
     // frozen pixels don't throw embers or bleed
     const emberRate = reduceMotion ? 0 : (0.05 + heat * 0.9) * density * this.embers * warm;
     const dripRate = reduceMotion || !this.bleed ? 0 : (0.06 + heat * 0.25) * density * warm;
+    // alive: where each pixel's spot sits this frame (its home, breathing and wandering)
+    const alive = reduceMotion ? 0 : this.alive;
+    if (alive) busy = true;
+    const ox = this.pad + this.widthPx / 2, oy = this.pad + (this.heightPx || 0) / 2;
+    const breath = 1 + Math.sin(t * (1.5 + heat * 0.6)) * 0.03 * alive;
+    const wander = c * 0.4 * alive * (1 + heat * 0.4), pace = 1 + heat * 0.5;
 
     for (const p of this.parts) {
+      let hx = p.hx, hy = p.hy;
+      if (alive) {
+        hx = ox + (p.hx - ox) * breath + Math.sin(t * (0.8 + p.ph * 0.12) * pace + p.ph * 3) * wander;
+        hy = oy + (p.hy - oy) * breath + Math.cos(t * (0.7 + p.ph * 0.1) * pace + p.ph * 5) * wander;
+      }
       if (!reduceMotion) {
         if (Math.random() < emberRate * dt) {
           p.vy -= (30 + Math.random() * 70 * (0.4 + heat)) * kick;
@@ -328,8 +344,8 @@ export class PixelText {
           p.vy += 60 * kick * dt;
           p.vx *= 0.9;
         } else {
-          p.vx += (p.hx - p.x) * k * dt;
-          p.vy += (p.hy - p.y) * k * dt;
+          p.vx += (hx - p.x) * k * dt;
+          p.vy += (hy - p.y) * k * dt;
         }
         p.vx *= damp;
         p.vy *= damp;
@@ -339,7 +355,7 @@ export class PixelText {
         p.x = p.hx; p.y = p.hy;
       }
 
-      const disp = Math.hypot(p.x - p.hx, p.y - p.hy);
+      const disp = Math.hypot(p.x - hx, p.y - hy);
       if (disp > 0.25 || p.drip > 0 || Math.abs(p.vx) + Math.abs(p.vy) > 2) busy = true;
       let hot = Math.max(0, 1 - disp / cool);
       if (sweep) {
