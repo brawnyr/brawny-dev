@@ -4,8 +4,13 @@
 // pixels fly from the old one into the new one. While "heat" is up (playing) they
 // flicker and throw embers; with `bleed`, pixels now and then drip down like blood
 // before springing back.
+//
+// Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets) and
+// e-pentatonic-fretboard (inlined). Each project keeps its own copy on purpose, but fixes and
+// improvements go into all of them. Only this site's own options (rainbow, steady, bitmap,
+// swapTo / tug for swiping) stay here alone.
 
-import { subscribe, reduceMotion, fit } from './ticker.js';
+import { subscribe, unsubscribe, reduceMotion, fit } from './ticker.js';
 import { textShape } from './pixelfont.js';
 import { theme, greenFor, mix3 } from './theme.js';
 
@@ -56,7 +61,8 @@ export const ICONS = {
 export class PixelText {
   constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
     family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal', rainbow = false,
-    bitmap = false, steady = false } = {}) {
+    bitmap = false, steady = false, dot = 0 } = {}) {
+    this.dot = dot; // square size in px; 0 = cell minus a one-pixel gap (solid below 3px cells on 1x screens)
     // steady: when the text changes, pixels that stay lit stay put, new ones appear in place and
     // the rest just go out. For counters (the time): no pixels flying between digits.
     this.steady = steady;
@@ -110,9 +116,17 @@ export class PixelText {
     // don't animate pixels that are off screen
     this.visible = true;
     if ('IntersectionObserver' in window) {
-      new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; }, { rootMargin: '120px' }).observe(host);
+      this.io = new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; }, { rootMargin: '120px' });
+      this.io.observe(host);
     }
     subscribe(this);
+  }
+
+  // drop a pixel label the page no longer shows
+  destroy() {
+    unsubscribe(this);
+    if (this.io) this.io.disconnect();
+    this.canvas.remove();
   }
 
   point(e) {
@@ -313,7 +327,10 @@ export class PixelText {
 
     const c = this.cell, em = this.em, kick = em / 55;
     let busy = this.mouse.x > -1e3; // the pointer is over it: react every frame
-    const size = c >= 3 ? c - 1 : c >= 2 ? c - 0.5 : c * 0.85;
+    // squares snap to whole screen pixels: a 1.5px square at a fractional spot blurs on a 1x screen
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const snap = (v) => Math.round(v * dpr) / dpr;
+    const size = this.dot || (c >= 3 ? c - 1 : dpr >= 2 ? c - 0.5 : c);
     const heat = this.heat;
     const k = 70, damp = Math.exp(-10 * dt);
     const R = em * 0.8 * this.repel, R2 = R * R;
@@ -381,7 +398,7 @@ export class PixelText {
       const shimmer = sweep ? 0.88 + 0.12 * Math.sin(t * 1.7 + p.ph) : 1; // frost glints
       g.globalAlpha = (sweep ? 0.72 + 0.28 * hot : 0.55 + 0.45 * hot) * (hot > 0.5 ? flick : shimmer);
       g.fillStyle = rgb(col);
-      g.fillRect(p.x, p.y, size, size);
+      g.fillRect(snap(p.x), snap(p.y), size, size);
     }
 
     for (let i = this.dying.length - 1; i >= 0; i--) {
@@ -410,7 +427,7 @@ export class PixelText {
       else if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
       g.globalAlpha = p.life * (p.merge ? 0.7 : 0.8);
       g.fillStyle = rgb(col);
-      g.fillRect(p.x, p.y, size, size);
+      g.fillRect(snap(p.x), snap(p.y), size, size);
     }
     g.globalAlpha = 1;
     // settled: every pixel home, nothing fading, warmth where it's heading -> the ticker slows it down
