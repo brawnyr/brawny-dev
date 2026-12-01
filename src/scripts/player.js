@@ -8,7 +8,9 @@
 import { PixelText, ICONS } from './pixeltext.js';
 import { BloodBar } from './bloodbar.js';
 import { VolumeBar } from './volumebar.js';
-import { Swiper } from './swiper.js';
+import { LoopTitle } from './title.js';
+import { Orb } from './orb.js';
+import { LoopList } from './looplist.js';
 import { tap } from './haptic.js';
 
 const VOL_STORE = 'brawny.volume';
@@ -43,21 +45,48 @@ export function startPlayer(root) {
   const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
   const datePix = new PixelText($('.pick-date'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, repel: 1.6 });
 
-  // the title: swipe it for the other loops, newest first; tap it to play / pause
-  const picker = new Swiper($('.pick'), {
-    onPick: (i) => { if (items[i] && items[i] !== cur) select(items[i], false); }, // stops: tap the title to play it
-    onTap: () => { tap(15); toggle(); },
+  // the title: the current loop; tap it to play / pause
+  const title = new LoopTitle($('.pick-title'), { onTap: () => { tap(15); toggle(); } });
+  const heatPicker = () => title.heat(isPlaying());
+
+  // the orb opens every loop in one list, newest first; picking one plays it
+  const orbBtn = document.querySelector('.orb');
+  const orb = orbBtn && new Orb(orbBtn);
+  const toList = (item) => items.length - 1 - items.indexOf(item); // list runs newest first
+  const list = new LoopList({
+    onPick: (li) => {
+      const item = items[items.length - 1 - li];
+      closeList();
+      if (!item) return;
+      if (item !== cur) select(item, true);
+      else if (!isPlaying()) play();
+    },
+    onClose: () => closeList(),
   });
-  const fillPicker = () => picker.setItems(items.map((t) => t.title), Math.max(0, items.indexOf(cur)));
-  const heatPicker = () => picker.heat(isPlaying());
+  list.setItems(items.slice().reverse().map((t) => ({ title: t.title, date: when(t.added) })));
+  function openList() {
+    list.setCurrent(toList(cur));
+    list.open();
+    orb?.setOpen(true);
+    orbBtn?.classList.add('docked');
+    orbBtn?.setAttribute('aria-expanded', 'true');
+  }
+  function closeList() {
+    list.close();
+    orb?.setOpen(false);
+    orbBtn?.classList.remove('docked');
+    orbBtn?.setAttribute('aria-expanded', 'false');
+    if (document.activeElement && list.root.contains(document.activeElement)) orbBtn?.focus({ preventScroll: true });
+  }
+  orbBtn?.addEventListener('click', () => (list.isOpen ? closeList() : openList()));
 
   // pixel buttons: the play button is a ring of pixels around a triangle that
   // re-forms into pause bars; prev / next are small pixel glyphs
   const RING = 31, ring = ICONS.ring(RING, 15);
   const inRing = (pts, dx = 0) => [...ring.ring, ...pts.map(([x, y]) => [x + ring.offset + dx, y + ring.offset])];
   const playPix = new PixelText($('.play .icon'), { cell: 2, glyph: RING, pad: 18, repel: 0.5, embers: 0.5, idleWarm: 0, ignite: 0.25 });
-  const prevPix = new PixelText($('.prev .icon'), { cell: 1.5, glyph: 13, pad: 14, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25 });
-  const nextPix = new PixelText($('.next .icon'), { cell: 1.5, glyph: 13, pad: 14, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25 });
+  const prevPix = new PixelText($('.prev .icon'), { cell: 2, glyph: 13, pad: 16, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25 });
+  const nextPix = new PixelText($('.next .icon'), { cell: 2, glyph: 13, pad: 16, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25 });
   const showPlayIcon = (on) =>
     on ? playPix.setShape('pause', inRing(ICONS.pause()), RING, RING)
        : playPix.setShape('play', inRing(ICONS.play(), 1), RING, RING);
@@ -66,7 +95,7 @@ export function startPlayer(root) {
   nextPix.setShape('next', ICONS.next(), 13, 13);
 
   if (!items.length) {
-    [btnPlay, btnPrev, btnNext].forEach((b) => (b.disabled = true));
+    [btnPlay, btnPrev, btnNext, orbBtn].forEach((b) => b && (b.disabled = true));
     return;
   }
 
@@ -151,7 +180,8 @@ export function startPlayer(root) {
   function select(item, autoplay, startAt = 0) {
     stopAll();
     cur = item;
-    picker.show(items.indexOf(item));
+    title.show(item.title);
+    list.setCurrent(toList(item));
     const added = when(item.added);
     datePix.setText(added);
     titleSr.textContent = added ? `${item.title}, added ${added}` : item.title;
@@ -328,11 +358,11 @@ export function startPlayer(root) {
     }
   }
 
-  // left / right arrow keys: same as swiping the title
+  // left / right arrow keys: same as the arrow buttons
   window.addEventListener('keydown', (e) => {
     if (/input|textarea|select/i.test(e.target.tagName)) return;
-    if (e.key === 'ArrowLeft') picker.step(-1);
-    if (e.key === 'ArrowRight') picker.step(1);
+    if (e.key === 'ArrowLeft') prev();
+    if (e.key === 'ArrowRight') next();
   });
 
   // space bar = play/pause (unless typing or on a button)
@@ -344,5 +374,4 @@ export function startPlayer(root) {
 
   // start on the newest loop (the last one added to tracks.ts)
   select(items[items.length - 1], false);
-  fillPicker();
 }

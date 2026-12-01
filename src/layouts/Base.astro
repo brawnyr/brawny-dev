@@ -33,6 +33,9 @@ const {
 
     <slot />
 
+    <!-- the orb: tap it for the list of every loop -->
+    <button class="orb" aria-label="All loops" aria-haspopup="listbox" aria-expanded="false"></button>
+
     <div class="player" id="player" data-tracks={JSON.stringify(tracks)} role="region" aria-label="Music player">
       <div class="controls">
         <button class="prev" aria-label="Previous track"><span class="icon"></span></button>

@@ -8,7 +8,7 @@
 // Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets) and
 // e-pentatonic-fretboard (inlined). Each project keeps its own copy on purpose, but fixes and
 // improvements go into all of them. Only this site's own options (rainbow, steady, bitmap,
-// tug for the swipe hint) stay here alone.
+// ignite) stay here alone.
 
 import { subscribe, unsubscribe, reduceMotion, fit } from './ticker.js';
 import { textShape } from './pixelfont.js';
@@ -186,20 +186,6 @@ export class PixelText {
     if (text !== this.key) return;
     const { pts, cols, rows } = this.rasterize(text);
     this.setPoints(pts, cols, rows);
-  }
-
-  // a nudge toward a side (dir -1 / +1): pixels on that side stretch out and a few
-  // peel away, then the springs pull them home. Hints "there's more this way".
-  tug(dir, strength = 1) {
-    if (reduceMotion) return;
-    const kick = this.em / 55;
-    for (const p of this.parts) {
-      const xn = (p.hx - this.pad) / this.widthPx;
-      const w = dir > 0 ? xn : 1 - xn;
-      const peel = Math.random() < 0.06 * w ? 2.2 : 1;
-      p.vx += dir * w * w * w * 230 * kick * strength * peel * (0.8 + Math.random() * 0.4);
-      p.vy += (Math.random() - 0.5) * 30 * kick * strength * w;
-    }
   }
 
   setShape(key, pts, cols, rows) {
