@@ -1,10 +1,10 @@
 // Every loop in the middle of the screen, newest at the top (the first one ever at the
-// bottom). Scroll it and tap one to play it. Built for a long list:
+// bottom). Scroll it and tap one to select it (play starts it). Built for a long list:
 // - only the rows on screen exist, so 500 loops scroll as smoothly as 5
 // - the rail on the right drags straight to anywhere, with a bubble saying where you'll land
 // - it starts on the loop you're on, and follows when the arrows change it
 // - a short list sits centred; the top and bottom edges fade into the jungle
-// From the keyboard (once it has focus): up / down, page up / down, home / end, enter to play.
+// From the keyboard (once it has focus): up / down, page up / down, home / end, enter to select.
 
 import { textShape } from './pixelfont.js';
 

@@ -43,14 +43,13 @@ export function startPlayer(root) {
   // the time in the chunky bitmap pixel font, same size as the recorder's labels
   const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
 
-  // every loop in the middle of the screen, newest first: scroll and tap one to play it
+  // every loop in the middle of the screen, newest first: scroll and tap one to select it,
+  // then press play to hear it (like the arrows)
   const toList = (item) => items.length - 1 - items.indexOf(item); // list runs newest first
   const list = new LoopList(document.getElementById('loops'), {
     onPick: (li) => {
       const item = items[items.length - 1 - li];
-      if (!item) return;
-      if (item !== cur) select(item, true);
-      else if (!isPlaying()) play();
+      if (item && item !== cur) select(item, false);
     },
   });
   list.setItems(items.slice().reverse().map((t) => ({ title: t.title })));
