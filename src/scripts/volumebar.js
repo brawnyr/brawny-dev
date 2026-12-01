@@ -99,5 +99,10 @@ export class VolumeBar {
       }
     }
     g.globalAlpha = 1;
+
+    // settled: the level where it's heading, no hops, colours where they're heading -> the ticker
+    // slows it down (all that moves then is the 9-a-second shimmer)
+    this.idle = Math.abs(this.value - this.shown) < 1e-4 && !this.kick.some((k) => k > 0)
+      && Math.abs(theme.heat - theme.heatTarget) < 0.005 && Math.abs(theme.green - theme.greenTarget) < 0.005;
   }
 }

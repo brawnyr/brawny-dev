@@ -309,9 +309,10 @@ export class PixelText {
     const { w, h } = fit(this.canvas, this.ctx);
     const g = this.ctx;
     g.clearRect(0, 0, w, h);
-    if (!this.parts.length && !this.dying.length) return;
+    if (!this.parts.length && !this.dying.length) { this.idle = true; return; }
 
     const c = this.cell, em = this.em, kick = em / 55;
+    let busy = this.mouse.x > -1e3; // the pointer is over it: react every frame
     const size = c >= 3 ? c - 1 : c >= 2 ? c - 0.5 : c * 0.85;
     const heat = this.heat;
     const k = 70, damp = Math.exp(-10 * dt);
@@ -359,6 +360,7 @@ export class PixelText {
       }
 
       const disp = Math.hypot(p.x - p.hx, p.y - p.hy);
+      if (disp > 0.25 || p.drip > 0 || Math.abs(p.vx) + Math.abs(p.vy) > 2) busy = true;
       let hot = Math.max(0, 1 - disp / cool);
       if (sweep) {
         const xn = (p.hx - this.pad) / this.widthPx; // 0 left → 1 right
@@ -411,5 +413,9 @@ export class PixelText {
       g.fillRect(p.x, p.y, size, size);
     }
     g.globalAlpha = 1;
+    // settled: every pixel home, nothing fading, warmth where it's heading -> the ticker slows it down
+    // (a rainbow word's colours flow all the time, so it never rests)
+    this.idle = !this.rainbow && !busy && !this.dying.length && Math.abs(goal - this.warm) < 0.005
+      && Math.abs(theme.green - theme.greenTarget) < 0.005;
   }
 }

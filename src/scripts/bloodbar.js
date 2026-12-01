@@ -96,6 +96,7 @@ export class BloodBar {
     const frame9 = Math.floor(t * 9);
     const k = 70, damp = Math.exp(-10 * dt), R = 16, R2 = R * R;
     const emberRate = reduceMotion || !this.playing ? 0 : 0.35;
+    let moving = false;
 
     for (const p of this.parts) {
       const lit = clamp01(front - p.cx); // 1 played, 0 not, fractional at the playhead
@@ -122,6 +123,7 @@ export class BloodBar {
         p.vy *= damp;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
+        if (Math.abs(p.x - p.hx) + Math.abs(p.y - p.hy) > 0.25 || Math.abs(p.vx) + Math.abs(p.vy) > 2) moving = true;
       } else {
         p.x = p.hx; p.y = p.hy;
       }
@@ -176,5 +178,10 @@ export class BloodBar {
       g.fillRect(snap(b.x), snap(b.y), DOT, DOT);
     }
     g.globalAlpha = 1;
+
+    // settled: stopped, every dot home, nothing burning, the level and colours where they're
+    // heading -> the ticker slows it down (all that moves then is the 9-a-second shimmer)
+    this.idle = !this.playing && !this.scrub && this.mouse.x < -1e3 && !moving && !this.burning.length
+      && Math.abs(this.target - this.level) < 1e-4 && this.warm < 0.005 && Math.abs(theme.green - theme.greenTarget) < 0.005;
   }
 }

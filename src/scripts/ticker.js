@@ -1,23 +1,33 @@
 // One shared animation loop for every small canvas on the page.
-// At most about 60 frames a second, the rate it was made for: everything moves by elapsed time, so
-// on a 120 Hz phone or 165 Hz monitor it looks the same while doing half to a third of the work.
+// It runs at most about 60 times a second, the rate the pixels were made for: everything moves by
+// elapsed time, so on a 120-165 Hz screen they look the same, minus 2-3x the work. A subscriber that
+// sets `idle` (all its pixels at rest: nothing moving, fading or warming up) is redrawn 30 times a
+// second; all that's left moving then is a shimmer about once a second, so it doesn't show.
 export const MIN_GAP = 1000 / 60 - 4; // ms; a little under 60 fps so a 60 Hz screen never skips a frame
+const IDLE = 1 / 30;
 const subs = new Set();
-let raf = 0, last = 0;
+let raf = 0, lastRun = 0;
 
 function loop(now) {
   raf = requestAnimationFrame(loop);
-  if (now - last < MIN_GAP) return;
-  const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
-  last = now;
+  if (now - lastRun < MIN_GAP) return;
+  lastRun = now;
   const t = now / 1000;
-  for (const s of subs) s.frame(dt, t);
+  for (const s of subs) {
+    const last = s._t || t - 0.016;
+    if (s.idle && t - last < IDLE) continue;
+    s._t = t;
+    s.frame(Math.min(0.05, Math.max(0.001, t - last)), t);
+  }
 }
 
 export function subscribe(s) {
   subs.add(s);
-  if (!raf) { last = performance.now(); raf = requestAnimationFrame(loop); }
+  s._t = performance.now() / 1000;
+  if (!raf) raf = requestAnimationFrame(loop);
 }
+
+export function unsubscribe(s) { subs.delete(s); }
 
 export const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
