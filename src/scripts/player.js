@@ -9,6 +9,7 @@ import { PixelText, ICONS } from './pixeltext.js';
 import { BloodBar } from './bloodbar.js';
 import { VolumeBar } from './volumebar.js';
 import { Swiper } from './swiper.js';
+import { tap } from './haptic.js';
 
 const VOL_STORE = 'brawny.volume';
 const HEADROOM = 0.84; // ≈ -1.5 dB
@@ -45,7 +46,7 @@ export function startPlayer(root) {
   // the title: swipe it for the other loops, newest first; tap it to play / pause
   const picker = new Swiper($('.pick'), {
     onPick: (i) => { if (items[i] && items[i] !== cur) select(items[i], false); }, // stops: tap the title to play it
-    onTap: () => toggle(),
+    onTap: () => { tap(15); toggle(); },
   });
   const fillPicker = () => picker.setItems(items.map((t) => t.title), Math.max(0, items.indexOf(cur)));
   const heatPicker = () => picker.heat(isPlaying());
@@ -258,9 +259,10 @@ export function startPlayer(root) {
   const next = () => step(1);
   const prev = () => (!isLoop() && audio.currentTime > 3 ? (audio.currentTime = 0) : step(-1));
 
-  btnPlay.addEventListener('click', toggle);
-  btnNext.addEventListener('click', next);
-  btnPrev.addEventListener('click', prev);
+  // a small tap under the finger on phones: firm for play / pause, lighter for the arrows
+  btnPlay.addEventListener('click', () => { tap(15); toggle(); });
+  btnNext.addEventListener('click', () => { tap(10); next(); });
+  btnPrev.addEventListener('click', () => { tap(10); prev(); });
   audio.addEventListener('play', () => setPlaying(true));
   audio.addEventListener('pause', () => setPlaying(false));
   audio.addEventListener('ended', next); // songs: keep going, wrap to the first

@@ -75,6 +75,10 @@ export function startJungle(canvas) {
   let from = 0, to = 0, wave = 1; // the wave goes from → to; progress 0..1
   let waveX = 0, waveY = 0; // where it starts, CSS px
   let flickPhase = 0; // flicker clock: advances by speed x dt, so changing speed never jolts it
+  // play lifts the whole jungle a little, pause lets it settle back down: a soft spring with a
+  // touch of overshoot, the front layer rising more than the back for depth
+  const LIFT_FRONT = 12, LIFT_BACK = 6; // CSS px at full lift
+  let lift = 0, liftV = 0;
   document.addEventListener('brawny:playing', (e) => {
     const on = e.detail.on ? 1 : 0;
     if (on === to) return;
@@ -449,11 +453,16 @@ export function startJungle(canvas) {
     if (wave < 1) wave = reduce ? 1 : Math.min(1, wave + dt / (to ? WAVE_ON : WAVE_OFF));
     heat = from + (to - from) * wave;
     host.classList.toggle('hot', heat > 0.5);
+    if (reduce) { lift = to; liftV = 0; }
+    else {
+      liftV += (170 * (to - lift) - 18 * liftV) * dt;
+      lift += liftV * dt;
+    }
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, GW, GH);
-    const bx = -mouse.nx * 5, by = -mouse.ny * 4;
-    const fx = -mouse.nx * 16, fy = -mouse.ny * 10;
+    const bx = -mouse.nx * 5, by = -mouse.ny * 4 - lift * LIFT_BACK;
+    const fx = -mouse.nx * 16, fy = -mouse.ny * 10 - lift * LIFT_FRONT;
     for (const r of roots) if (!r.depth) drawVine(r, t, bx, by, 1);
     for (const r of roots) if (r.depth) drawVine(r, t, fx, fy, 1);
     ctx.globalAlpha = 1;

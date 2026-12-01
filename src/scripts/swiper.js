@@ -8,6 +8,7 @@
 // hint stops for good on that device.
 
 import { PixelText } from './pixeltext.js';
+import { tap } from './haptic.js';
 
 const SWIPED = 'brawny.swiped';
 const COMMIT = 28; // px of (damped) drag that counts as a swipe
@@ -100,6 +101,7 @@ export class Swiper {
 
   go(step) {
     this.index -= step;
+    tap(8); // a light tick for each title a swipe lands on
     this.title.setText(this.titles[this.index]);
     this.label();
     this.busyUntil = performance.now() + 2500;

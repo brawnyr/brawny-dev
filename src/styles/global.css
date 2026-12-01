@@ -13,6 +13,11 @@
 
 /* no blue flash over whatever a finger taps */
 html { -webkit-tap-highlight-color: transparent; }
+/* a finger held anywhere shouldn't start a text selection or the save-image sheet (phones
+   buzz when they do); the player's own buttons give their own small tap instead */
+@media (pointer: coarse) {
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+}
 
 body {
   margin: 0;
