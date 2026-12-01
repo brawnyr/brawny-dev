@@ -15,7 +15,10 @@ const TITLE = 3, DATE = 2; // pixel cell sizes for the title and the date
 const FIRE = [[255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
 const ICE = [[120, 200, 255], [88, 168, 255], [176, 228, 255], [64, 140, 240]];
 const BONE = [[185, 171, 142], [160, 148, 122], [205, 192, 164]];
-const ORB = [[206, 52, 222], [255, 66, 168], [112, 58, 250]];
+const MARK = [[255, 200, 87], [255, 154, 60], [255, 106, 43]];
+// the rail's thumb: a pill of fire pixels, hotter at the top
+const THUMB_CELL = 3, THUMB_COLS = 5, THUMB_ROWS = 15;
+const THUMB = [[176, 16, 26], [255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
 
 const hash = (x, y) => {
   let h = (x * 374761393 + y * 668265263) | 0;
@@ -180,7 +183,7 @@ export class LoopList {
     if (cur) {
       for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) {
         if ((x === 0 || x === 2) && (y === 0 || y === 2)) continue;
-        const c = ORB[(hash(x, y + i) * ORB.length) | 0];
+        const c = MARK[(hash(x, y + i) * MARK.length) | 0];
         g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
         g.fillRect(14 + x * 3, 15 + y * 3, 2, 2);
       }
@@ -232,7 +235,36 @@ export class LoopList {
     this.thumb.style.transform = `translateY(${(this.scroll.scrollTop / max) * travel}px)`;
   }
 
+  // the thumb is drawn in pixels like everything else; it burns hotter while it's held
+  drawThumb(hot) {
+    let cv = this.thumb.firstChild;
+    if (!cv) { cv = document.createElement('canvas'); this.thumb.appendChild(cv); }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), w = THUMB_COLS * THUMB_CELL, h = THUMB_ROWS * THUMB_CELL;
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    cv.style.width = `${w}px`;
+    cv.style.height = `${h}px`;
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    for (let y = 0; y < THUMB_ROWS; y++) {
+      for (let x = 0; x < THUMB_COLS; x++) {
+        // round ends: the corner pixels stay dark
+        const end = y === 0 || y === THUMB_ROWS - 1;
+        if (end && (x === 0 || x === THUMB_COLS - 1)) continue;
+        const up = 1 - y / (THUMB_ROWS - 1); // 1 at the top
+        const v = Math.min(THUMB.length - 1, Math.max(0, Math.round(up * 2.2 + hash(x, y) * 1.6 + (hot ? 1.2 : 0))));
+        const c = THUMB[v];
+        g.globalAlpha = hot ? 1 : 0.88;
+        g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+        g.fillRect(x * THUMB_CELL, y * THUMB_CELL, THUMB_CELL - 1, THUMB_CELL - 1);
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
   wireRail() {
+    this.drawThumb(false);
     let dragging = false;
     const to = (e) => {
       const r = this.rail.getBoundingClientRect(), { thumbH, travel, max } = this.railRange();
@@ -246,10 +278,17 @@ export class LoopList {
       dragging = true;
       try { this.rail.setPointerCapture(e.pointerId); } catch {}
       this.rail.classList.add('drag');
+      this.drawThumb(true);
       to(e);
     });
     this.rail.addEventListener('pointermove', (e) => { if (dragging) to(e); });
-    const end = () => { dragging = false; this.rail.classList.remove('drag'); this.hideBubble(); };
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      this.rail.classList.remove('drag');
+      this.drawThumb(false);
+      this.hideBubble();
+    };
     this.rail.addEventListener('pointerup', end);
     this.rail.addEventListener('pointercancel', end);
   }
