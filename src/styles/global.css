@@ -174,11 +174,11 @@ body {
 .loops-scroll::-webkit-scrollbar { display: none; }
 .loops.long .loops-scroll { right: 30px; }
 .loops-space { position: relative; }
-.loop-row { position: absolute; left: 0; right: 0; top: 0; height: 56px; cursor: pointer; border-radius: 2px; }
+.loop-row { position: absolute; left: 0; right: 0; top: 0; height: 56px; cursor: pointer; }
 .loop-row canvas { display: block; pointer-events: none; }
+/* no box when a row is tapped or hovered: the selected loop shows itself by burning. Only
+   keyboard use gets a faint highlight on the row it's on. */
 .loops-scroll:focus-visible .loop-row.active { background: rgba(255, 120, 60, 0.1); }
-@media (hover: hover) { .loop-row:hover { background: rgba(255, 120, 60, 0.07); } }
-.loop-row:active { background: rgba(255, 120, 60, 0.1); }
 /* the rail: grab and drag straight to anywhere in a long list */
 .loops-rail { position: absolute; top: 40px; bottom: 40px; right: 0; width: 30px; touch-action: none; cursor: grab; display: none; }
 .loops.long .loops-rail { display: block; }
