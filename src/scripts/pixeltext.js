@@ -70,8 +70,8 @@ export class PixelText {
     // usual (~1 s). The player's words use a short one so play / pause lands at once.
     this.ignite = ignite;
     this.dot = dot; // square size in px; 0 = cell minus a one-pixel gap (solid below 3px cells on 1x screens)
-    // steady: when the text changes, pixels that stay lit stay put, new ones appear in place and
-    // the rest just go out. For counters (the time): no pixels flying between digits.
+    // steady: when the text changes, pixels that stay lit stay put and only the characters that
+    // change morph, like murk's readouts. For counters (the time): " / 0:30" never twitches.
     this.steady = steady;
     // rainbow: neutral colours that ignore fire / ice / green (the loops / videos selector)
     this.rainbow = rainbow;
@@ -198,17 +198,38 @@ export class PixelText {
     this.setPoints(pts, cols, rows);
   }
 
-  // a steady change: keep pixels whose spot is still lit, light the new spots in place, drop the rest
+  // a steady change, like murk's readouts: pixels whose spot is still lit stay exactly where they
+  // are (so " / 0:30" holds still), the spots that change take the nearest pixels the old text no
+  // longer needs, which fly over and morph the digit; whatever's left joins the new text
   setSteady(pts, c, pad) {
-    const byHome = new Map(this.parts.map((p) => [`${p.hx},${p.hy}`, p]));
-    this.parts = pts.map(([tx, ty]) => {
-      const hx = pad + tx * c, hy = pad + ty * c;
-      const kept = byHome.get(`${hx},${hy}`);
-      if (kept) return kept;
-      const p = this.spawn(hx, hy);
-      p.x = hx; p.y = hy;
-      return p;
+    const old = this.parts;
+    const byHome = new Map(old.map((p, i) => [`${p.hx},${p.hy}`, i]));
+    const used = new Uint8Array(old.length);
+    const homes = pts.map(([tx, ty]) => [pad + tx * c, pad + ty * c]);
+    const next = new Array(homes.length);
+    // first pass: every spot that's still lit keeps its pixel, untouched
+    homes.forEach(([hx, hy], n) => {
+      const i = byHome.get(`${hx},${hy}`);
+      if (i !== undefined && !used[i]) { used[i] = 1; next[n] = old[i]; }
     });
+    // second pass: the new spots morph in from the nearest pixels nothing kept
+    const reach = (this.em * 1.5) ** 2;
+    homes.forEach(([hx, hy], n) => {
+      if (next[n]) return;
+      let best = -1, bd = reach;
+      for (let i = 0; i < old.length; i++) {
+        if (used[i]) continue;
+        const dx = old[i].hx - hx, dy = old[i].hy - hy, dd = dx * dx + dy * dy;
+        if (dd < bd) { bd = dd; best = i; }
+      }
+      if (best >= 0) {
+        used[best] = 1;
+        old[best].hx = hx;
+        old[best].hy = hy;
+        next[n] = old[best];
+      } else next[n] = this.spawn(hx, hy);
+    });
+    this.retire(old, used, next);
   }
 
   setPoints(pts, cols, rows) {
@@ -241,9 +262,13 @@ export class PixelText {
         next.push(this.spawn(hx, hy));
       }
     }
-    // leftover pixels: if there's a new shape, they fly into the nearest part of it
-    // and dissolve as they land (no stray letter hanging around); if the text is
-    // gone entirely, they scatter, freeze and fade
+    this.retire(old, used, next);
+  }
+
+  // leftover pixels: if there's a new shape, they fly into the nearest part of it
+  // and dissolve as they land (no stray letter hanging around); if the text is
+  // gone entirely, they scatter, freeze and fade
+  retire(old, used, next) {
     const kick = this.em / 55;
     old.forEach((p, i) => {
       if (used[i]) return;
