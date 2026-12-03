@@ -840,23 +840,7 @@ export class Neck {
       d[i + 3] = 255;
     }
 
-    let spot = null;
-    if (this.spot) {
-      spot = this.spotAt(cam, this.spot.string, this.spot.fret);
-      // embers drift up off it while it waits
-      if (this.mood === 'ask' && cam.m[2] > 0.05 && Math.random() < dt * 10) {
-        this.sparks.push({ x: spot.x + (Math.random() - 0.5) * spot.r, y: spot.y - spot.r * 0.5, vx: (Math.random() - 0.5) * 4, vy: -6 - Math.random() * 8, life: 0.7 + Math.random() * 0.6 });
-      }
-    }
-    for (const s of this.sparks) {
-      if (s.label) continue;
-      s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
-      const x = Math.round(s.x), y = Math.round(s.y);
-      if (s.life > 0 && x >= 0 && y >= 0 && x < this.cols && y < this.rows && Math.random() < Math.min(1, s.life * 1.6)) {
-        const i = (y * this.cols + x) * 4, c = s.life > 0.5 ? GOLD : EMBER;
-        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
-      }
-    }
+    const spot = this.spot ? this.spotAt(cam, this.spot.string, this.spot.fret) : null;
     this.lx.putImageData(img, 0, 0);
 
     // blow it up into squares
@@ -884,8 +868,8 @@ export class Neck {
     // the label above the spot: chunky letters that pop out of the dot (only while you can see the board)
     const facing = cam.m[2] > 0.05;
     if (spot && facing) this.drawLabel(ctx, spot, dt);
+    // the old label bursts apart when it changes; drawn around the spot, so it stays with the neck
     this.sparks = this.sparks.filter((s) => {
-      if (!s.label) return s.life > 0;
       s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
       if (s.life <= 0 || !spot || !facing) return false;
       this.square(ctx, spot, s.x, s.y, s.color, s.life / 0.35);
