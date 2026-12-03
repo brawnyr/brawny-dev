@@ -27,6 +27,7 @@ export function spotU(fret) { // where a finger goes: just behind the fret wire;
   return fret === 0 ? -0.45 : fretU(fret - 1) * 0.36 + fretU(fret) * 0.64;
 }
 const STRING_W = 0.12;                  // strings sit this far over the board
+const GAUGE = [0.046, 0.036, 0.026, 0.017, 0.013, 0.010]; // a set of 10s, inches: low e (wound) .. high e
 const TOP = -0.5, BACK = -2.25;          // the body's top and back
 const HEAD_TOP = -0.22, HEAD_BACK = -0.75;
 const SPOT_R = 0.17;
@@ -756,26 +757,38 @@ export class Neck {
     x.strokeStyle = rgb(col); x.lineWidth = width; x.stroke();
   }
 
-  // strings: tuner post → nut → saddle; a plucked one shakes
+  // strings: real gauges, so the low e is over four times the high e; they get thicker as you come
+  // closer (drawn in pieces, each as wide as its gauge at that distance). A plucked one shakes.
   strings(cam, t) {
     const pl = this.pluck, age = pl ? t - pl.t : 9, x = this.lx;
+    // never thinner than a hair, and the floor keeps the order (low e still the fattest) zoomed out
+    const width = (g, z) => Math.max((g * this.f) / z, 0.55 + g * 12);
+    const stroke = (pts, g, col) => {
+      if (pts.some((p) => p[2] < 0.4)) return;
+      x.strokeStyle = rgb(col);
+      for (let i = 1; i < pts.length; i++) {
+        const [ax, ay, az] = pts[i - 1], [bx, by, bz] = pts[i];
+        x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by);
+        x.lineWidth = width(g, (az + bz) / 2); x.stroke();
+      }
+    };
     for (let s = 0; s < 6; s++) {
-      const col = s < 3 ? C.wound : C.plain, width = s < 3 ? 1.15 : 0.9;
-      this.line3(cam, [-0.8, stringV(s, 0), STRING_W], [0, stringV(s, 0), STRING_W], col, width);
+      const col = s < 3 ? C.wound : C.plain, g = GAUGE[s];
       const shake = pl && pl.string === s && age < 1.6;
       const from = shake ? fretU(pl.fret) : 0;
-      if (shake && pl.fret > 0) this.line3(cam, [0, stringV(s, 0), STRING_W], [from, stringV(s, from), STRING_W], col, width);
-      const steps = shake ? 28 : 1, pts = [];
-      for (let k = 0; k <= steps; k++) {
-        const u = from + ((BOARD_END - from) * k) / steps;
-        let v = stringV(s, u);
-        if (shake) v += 0.07 * Math.exp(-age * 2.6) * Math.sin((Math.PI * k) / steps) * Math.sin(age * 70 + s);
-        pts.push(this.P(cam, u, v, STRING_W));
-      }
-      if (pts.some((p) => p[2] < 0.4)) continue;
-      x.beginPath();
-      pts.forEach(([sx, sy], i) => (i ? x.lineTo(sx, sy) : x.moveTo(sx, sy)));
-      x.strokeStyle = rgb(col); x.lineWidth = width; x.stroke();
+      const run = (a, b, n, wobble) => {
+        const pts = [];
+        for (let k = 0; k <= n; k++) {
+          const u = a + ((b - a) * k) / n;
+          let v = stringV(s, u);
+          if (wobble) v += 0.07 * Math.exp(-age * 2.6) * Math.sin((Math.PI * k) / n) * Math.sin(age * 70 + s);
+          pts.push(this.P(cam, u, v, STRING_W));
+        }
+        return pts;
+      };
+      stroke(run(-0.8, 0, 1), g, col);
+      if (shake && pl.fret > 0) stroke(run(0, from, 4), g, col);
+      stroke(run(from, BOARD_END, shake ? 28 : 10, shake), g, col);
     }
   }
 
