@@ -69,6 +69,9 @@ export function startNotes(root) {
 
   const neck = new Neck($('#neck'));
   subscribe(neck);
+  // drag / pinch / wheel to move around the guitar; where you leave it is kept
+  neck.setView(store.view);
+  neck.controls($('.view'), (v) => { store.view = v; save(); });
   addEventListener('resize', () => { neck.size(); neck.aim(cur.fret, store.range); });
 
   // home arrow: the same kinetic arrows as the player's
@@ -168,5 +171,4 @@ export function startNotes(root) {
   });
 
   ask();
-  neck.look = neck.lookTo; // start already looking at it
 }

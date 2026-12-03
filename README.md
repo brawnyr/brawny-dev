@@ -29,7 +29,7 @@ and car displays via the Media Session API.
 - `src/scripts/player.js`: the music player
 - `src/styles/global.css`: palette and layout
 - `src/pages/index.astro`: the home page
-- `src/pages/notes.astro` + `src/scripts/notes/`: what's this note? A guitar neck seen from the chair (low e on top, the head turns toward the spot), a spot lights up and you tap its note. Notes you miss come back sooner (kept in localStorage). Its own renderer, `neck.js`: it doesn't touch pixeltext.js or the jungle. The arrow at the top right of the home page goes there.
+- `src/pages/guitar.astro` + `src/scripts/notes/`: **brawny.dev/guitar** (type it in; /notes redirects there). What's this note? A solid 3D pixel guitar neck: rosewood board with pearl block inlays and frets on a round-backed maple neck with a skunk stripe, strings over it, tipped back the way it sits in your lap. On a phone held upright it runs up the screen. Drag to turn it any way, two fingers (or right / shift drag) to slide it, pinch or scroll to zoom, double-tap to go back; the view is remembered. A spot lights up on a string and you tap its note; notes you miss come back sooner (kept in localStorage). Its own renderer, `neck.js`: it doesn't touch pixeltext.js or the jungle. (A full model of the body and headstock, built from a Fender CAD drawing's measurements, is still defined in `neck.js` but not drawn.)
 
 ## Deploy (Vercel + brawny.dev)
 
