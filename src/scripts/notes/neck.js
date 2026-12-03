@@ -669,7 +669,7 @@ export class Neck {
     }
     // a wrong answer shakes the neck side to side, like shaking your head
     const age = this.pluck ? this.t - this.pluck.t : 9;
-    const no = this.mood === 'wrong' && age < 0.5 && !reduceMotion ? Math.sin(age * 50) * Math.exp(-age * 7) * this.cols * 0.012 : 0;
+    const no = this.mood === 'wrong' && age < 0.7 && !reduceMotion ? Math.sin(age * 30) * Math.exp(-age * 4.5) * this.cols * 0.014 : 0;
     return { eye, F, R, Up, dist, cx: this.cols / 2 + no, cy: this.rows / 2, m: toModel(eye) };
   }
 
@@ -840,7 +840,8 @@ export class Neck {
         for (let k = 0; k <= n; k++) {
           const u = a + ((b - a) * k) / n;
           let v = stringV(s, u);
-          if (wobble) v += 0.07 * Math.exp(-age * 2.6) * Math.sin((Math.PI * k) / n) * Math.sin(age * 70 + s);
+          // right rings out; wrong is a dead, choked thud that dies at once
+          if (wobble) v += (this.mood === 'wrong' ? 0.03 * Math.exp(-age * 14) * Math.sin(age * 30 + s) : 0.07 * Math.exp(-age * 2.6) * Math.sin(age * 70 + s)) * Math.sin((Math.PI * k) / n);
           ws.push(toWorld(u, v, STRING_W));
         }
         return ws;
@@ -855,9 +856,15 @@ export class Neck {
   drawSpot(cam, t) {
     if (!this.spot) return;
     const u = spotU(this.spot.fret), v = stringV(this.spot.string, u), w = STRING_W + 0.01;
-    const base = this.mood === 'wrong' ? RED : this.mood === 'right' ? GREEN : EMBER;
-    const core = this.mood === 'wrong' ? RED_HI : this.mood === 'right' ? GREEN_HI : GOLD;
-    const r = SPOT_R * (1 + (this.mood === 'ask' ? 0.12 * Math.sin(t * 4) : 0.1));
+    let base = this.mood === 'wrong' ? RED : this.mood === 'right' ? GREEN : EMBER;
+    let core = this.mood === 'wrong' ? RED_HI : this.mood === 'right' ? GREEN_HI : GOLD;
+    let r = SPOT_R * (1 + (this.mood === 'ask' ? 0.12 * Math.sin(t * 4) : 0.1));
+    if (this.mood === 'wrong' && this.pluck) {
+      // wrong: the spot deflates and goes dull, like it lost its fire
+      const k = Math.min(1, (t - this.pluck.t) / 0.35);
+      r = SPOT_R * (1.1 - 0.45 * k);
+      base = lerp(RED, [112, 28, 24], k); core = lerp(RED_HI, [140, 38, 32], k);
+    }
     const disc = (rad, n = 16) => discPts(u, v, rad, n).map(([a, b]) => toWorld(a, b, w));
     if (this.mood === 'ask') {
       const ph = (t * 0.9) % 1;
@@ -874,7 +881,8 @@ export class Neck {
 
   // what an answer does, out on the board (so it turns with the neck):
   // right = a green ring bursts out and sparks jump off the spot and fall back;
-  // wrong = a slow red ring, and red cracks shoot out across the board and stay a moment
+  // wrong = the opposite, everything sinks: a dull ring closes in on the spot and a few dead flecks
+  // drop off it onto the board (with the neck dimming and the head-shake, see frame / camera)
   burst(cam, u, v, w, age, seed) {
     const x = this.lx, rnd = (i) => { const q = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453; return q - Math.floor(q); };
     const ring = (rad, col, ph) => {
@@ -895,22 +903,15 @@ export class Neck {
         this.fill(cam, discPts(u + Math.cos(a) * d, v + Math.sin(a) * d, rad, 6).map(([p, q]) => toWorld(p, q, w + up)), col);
       }
     } else if (this.mood === 'wrong') {
-      if (age < 0.9) ring(SPOT_R * (1.3 + age * 6), RED, age / 0.9);
-      if (age < 1.1) {
-        const grow = Math.min(1, age / 0.18), fade = age > 0.7 ? (age - 0.7) / 0.4 : 0;
-        x.strokeStyle = rgb(age > 0.7 ? RED_HI : RED, 1 - fade);
-        for (let i = 0; i < 7; i++) {
-          // each crack a crooked line out from the spot, with a kink
-          const a = (i / 7) * Math.PI * 2 + rnd(i) * 0.6, len = (0.35 + rnd(i + 10) * 0.45) * grow;
-          const kink = a + (rnd(i + 30) - 0.5) * 0.9;
-          const p0 = [u + Math.cos(a) * SPOT_R, v + Math.sin(a) * SPOT_R];
-          const p1 = [p0[0] + Math.cos(a) * len * 0.5, p0[1] + Math.sin(a) * len * 0.5];
-          const p2 = [p1[0] + Math.cos(kink) * len * 0.5, p1[1] + Math.sin(kink) * len * 0.5];
-          const q = [p0, p1, p2].map(([a2, b2]) => this.P(cam, a2, b2, 0.04));
-          if (q.some((p) => p[2] < 0.4)) continue;
-          x.beginPath(); x.moveTo(q[0][0], q[0][1]); x.lineTo(q[1][0], q[1][1]); x.lineTo(q[2][0], q[2][1]);
-          x.lineWidth = 1; x.stroke();
-        }
+      // the ring comes in from wide and closes on the spot, the dashes tightening as it shuts
+      if (age < 0.4) { const k = age / 0.4; ring(SPOT_R * (3.4 - k * 2.4), lerp(RED, [120, 30, 26], k), 1 - k); }
+      // dead flecks slide off the edge and drop onto the board, no bounce
+      for (let i = 0; i < 7; i++) {
+        const life = 0.6 + rnd(i) * 0.3;
+        if (age > life) continue;
+        const k = age / life, a = (i / 7) * Math.PI * 2 + rnd(i + 20) * 0.8, d = SPOT_R * (0.9 + k * 1.1);
+        const drop = Math.min(w - 0.03, k * k * 0.5);
+        this.fill(cam, discPts(u + Math.cos(a) * d, v + Math.sin(a) * d, 0.035, 6).map(([p, q]) => toWorld(p, q, w - drop)), lerp([150, 38, 30], [70, 40, 36], k));
       }
     }
   }
@@ -948,12 +949,20 @@ export class Neck {
     // crisp it: every scene pixel is either there or not, with a faint living shimmer
     const img = this.lx.getImageData(0, 0, this.cols, this.rows);
     const d = img.data;
+    // a wrong answer drains the neck: colour and light go out of it for a moment (the red stays)
+    const wa = this.pluck ? t - this.pluck.t : 9;
+    const gloom = this.mood === 'wrong' && wa < 1 ? (wa < 0.12 ? wa / 0.12 : Math.max(0, 1 - (wa - 0.45) / 0.55)) : 0;
     for (let i = 0, p = 0; i < d.length; i += 4, p++) {
       const a = d[i + 3];
       if (a < 90) { d[i + 3] = 0; continue; }
       const k2 = 255 / a;
       const sh = 1 + 0.05 * Math.sin(t * 1.7 + ((p * 2654435761) >>> 0) % 628 / 100);
-      d[i] = Math.min(255, d[i] * k2 * sh); d[i + 1] = Math.min(255, d[i + 1] * k2 * sh); d[i + 2] = Math.min(255, d[i + 2] * k2 * sh);
+      let r = d[i] * k2 * sh, g = d[i + 1] * k2 * sh, b = d[i + 2] * k2 * sh;
+      if (gloom && !(r > 100 && r > g * 1.8)) {
+        const l = (r + g + b) / 3, m = 1 - 0.4 * gloom, s = 0.75 * gloom;
+        r = (r + (l - r) * s) * m; g = (g + (l - g) * s) * m; b = (b + (l - b) * s) * m;
+      }
+      d[i] = Math.min(255, r); d[i + 1] = Math.min(255, g); d[i + 2] = Math.min(255, b);
       d[i + 3] = 255;
     }
 

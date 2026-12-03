@@ -32,7 +32,7 @@ const SPEAKER_ON = icon(['...#.....', '..##..#..', '####...#.', '####.#.#.', '##
 const SPEAKER_OFF = icon(['...#.....', '..##.....', '####.#.#.', '####..#..', '####.#.#.', '..##.....', '...#.....']);
 
 // ---- the answer sound: not the note itself, just right or wrong ----
-// right = a bright little fifth going up (G → D, with a shimmer); wrong = a soft low buzz stepping down
+// right = a bright little fifth going up (G → D, with a shimmer); wrong = a sour "bwomp" sagging down
 let ac = null;
 function chime(right) {
   try {
@@ -53,10 +53,19 @@ function chime(right) {
       note(1175, t0 + 0.08, 0.38, 'triangle', 1);
       note(2349, t0 + 0.08, 0.22, 'sine', 0.18);
     } else {
+      // two notes a hair apart (so they sour against each other) sagging down an octave, getting muffled
       const lp = ac.createBiquadFilter();
-      lp.type = 'lowpass'; lp.frequency.value = 700; lp.connect(out);
-      note(196, t0, 0.14, 'square', 0.7, lp);
-      note(147, t0 + 0.11, 0.3, 'square', 0.7, lp);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(900, t0); lp.frequency.exponentialRampToValueAtTime(220, t0 + 0.45);
+      lp.connect(out);
+      for (const [hz, peak] of [[196, 0.6], [185, 0.5]]) {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(hz, t0); o.frequency.exponentialRampToValueAtTime(hz / 2, t0 + 0.42);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(peak, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.48);
+        o.connect(g).connect(lp); o.start(t0); o.stop(t0 + 0.5);
+      }
     }
   } catch { /* no audio: fine */ }
 }
