@@ -1,0 +1,79 @@
+---
+// what's this note? — the fretboard from the chair, for learning every note on it.
+// Its own page: no player, no jungle. The renderer lives in src/scripts/notes/.
+import '@fontsource-variable/jetbrains-mono';
+import '../styles/global.css';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>notes · brawny</title>
+    <meta name="theme-color" content="#120d09" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body class="notes">
+    <div class="notes-root" id="notes">
+      <div class="bar">
+        <a class="home" href="/" aria-label="Back to the music"><span class="icon"></span></a>
+        <div class="opts">
+          <button class="range"><canvas></canvas></button>
+          <button class="sound"><canvas></canvas></button>
+        </div>
+      </div>
+      <div class="view">
+        <canvas id="neck" aria-label="A guitar neck with one spot lit"></canvas>
+        <span class="sr" id="say" aria-live="polite"></span>
+      </div>
+      <div class="keys" role="group" aria-label="Notes">
+        <div class="sharps"></div>
+        <div class="naturals"></div>
+      </div>
+    </div>
+
+    <script>
+      import '../scripts/haptic.js';
+      import { startNotes } from '../scripts/notes/quiz.js';
+      startNotes(document.getElementById('notes') as HTMLElement);
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  body.notes { padding-bottom: 0; overflow: hidden; }
+  .notes-root {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .notes .bar {
+    flex: none; height: 56px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; position: relative; z-index: 2;
+  }
+  .notes button, .notes .home {
+    appearance: none; background: none; border: 0; padding: 0; margin: 0; color: inherit;
+    cursor: pointer; display: grid; place-items: center; touch-action: manipulation;
+  }
+  .notes .home { width: 48px; height: 48px; }
+  .notes .home .icon { width: 30px; height: 33px; }
+  .notes .opts { display: flex; gap: 6px; }
+  .notes .opts button { min-width: 48px; height: 48px; padding: 0 8px; opacity: 0.8; }
+  .notes .opts button:hover { opacity: 1; }
+  .notes .view { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+  .notes .view canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; }
+  .notes .keys {
+    flex: none; width: 100%; max-width: 560px; margin: 0 auto; padding: 4px 6px 14px;
+  }
+  .notes .sharps, .notes .naturals { display: grid; grid-template-columns: repeat(14, 1fr); }
+  .notes .sharps { height: 66px; }
+  .notes .naturals { height: 58px; }
+  .notes .key { width: 100%; height: 100%; }
+  .notes .key canvas { pointer-events: none; transition: filter 0.3s ease; }
+  .notes .key.lit canvas { filter: drop-shadow(0 0 4px rgba(255, 110, 40, 0.75)); }
+  .notes .key.icy canvas { filter: drop-shadow(0 0 4px rgba(110, 190, 255, 0.75)); }
+  .notes .key:focus-visible, .notes .opts button:focus-visible, .notes .home:focus-visible { outline: 1px dashed rgba(236, 223, 196, 0.4); outline-offset: -4px; }
+  .notes .key:focus:not(:focus-visible) { outline: none; }
+</style>

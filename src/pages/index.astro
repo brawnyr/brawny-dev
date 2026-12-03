@@ -5,4 +5,29 @@ import Base from '../layouts/Base.astro';
 <Base>
   <!-- everything is in the player; the middle is just the jungle -->
   <main class="stage"></main>
+  <!-- the way to the fretboard notes -->
+  <a class="to-notes" href="/notes" aria-label="Fretboard notes"><span class="icon"></span></a>
 </Base>
+
+<script>
+  import { PixelText, ICONS } from '../scripts/pixeltext.js';
+  import { tap } from '../scripts/haptic.js';
+  const a = document.querySelector('.to-notes') as HTMLElement;
+  const pix = new PixelText(a.querySelector('.icon'), { cell: 3, glyph: 11, pad: 16, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25, alive: 1 });
+  pix.setShape('right', ICONS.right(), 10, 11);
+  a.addEventListener('click', () => tap(10));
+</script>
+
+<style>
+  .to-notes {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 4px);
+    right: calc(env(safe-area-inset-right) + 6px);
+    z-index: 11;
+    width: 48px; height: 48px;
+    display: grid; place-items: center;
+    touch-action: manipulation;
+  }
+  .to-notes .icon { width: 30px; height: 33px; }
+  .to-notes:focus-visible { outline: 1px dashed rgba(236, 223, 196, 0.4); outline-offset: -4px; }
+</style>

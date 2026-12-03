@@ -29,6 +29,7 @@ and car displays via the Media Session API.
 - `src/scripts/player.js`: the music player
 - `src/styles/global.css`: palette and layout
 - `src/pages/index.astro`: the home page
+- `src/pages/notes.astro` + `src/scripts/notes/`: what's this note? A guitar neck seen from the chair (low e on top, the head turns toward the spot), a spot lights up and you tap its note. Notes you miss come back sooner (kept in localStorage). Its own renderer, `neck.js`: it doesn't touch pixeltext.js or the jungle. The arrow at the top right of the home page goes there.
 
 ## Deploy (Vercel + brawny.dev)
 
