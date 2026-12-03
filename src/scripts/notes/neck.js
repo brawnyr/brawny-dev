@@ -73,7 +73,7 @@ const C = {
   chrome: [206, 208, 212], chromeSide: [150, 152, 158], chromeHi: [255, 255, 255], chromeLo: [78, 82, 90],
   pole: [64, 64, 68], screw: [200, 200, 196], slot: [34, 32, 30],
   knob: [236, 234, 224], knobDark: [206, 204, 194], knobTop: [248, 246, 238], skirt: [228, 226, 216], skirtTop: [240, 238, 228],
-  wound: [204, 178, 134], plain: [226, 222, 210],
+  wound: [118, 114, 106], plain: [138, 142, 150], // nickel-wound and plain steel: mid grey, the shine does the rest
 };
 const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 export const EMBER = [255, 106, 43], GOLD = [255, 196, 90], ICE = [120, 196, 255], BONE = [236, 223, 196];
@@ -759,36 +759,56 @@ export class Neck {
 
   // strings: real gauges, so the low e is over four times the high e; they get thicker as you come
   // closer (drawn in pieces, each as wide as its gauge at that distance). A plucked one shakes.
+  // They're steel: round wire throws the light back as a bright streak, at the place along the string
+  // where it bounces straight at your eye, so the glint slides along as you turn the neck.
   strings(cam, t) {
     const pl = this.pluck, age = pl ? t - pl.t : 9, x = this.lx;
     // never thinner than a hair, and the floor keeps the order (low e still the fattest) zoomed out
-    const width = (g, z) => Math.max((g * this.f) / z, 0.55 + g * 12);
-    const stroke = (pts, g, col) => {
+    const width = (g, z) => Math.max((g * this.f) / z, 0.8 + g * 10);
+    const stroke = (ws, g, col, shine) => {
+      const pts = ws.map((q) => this.proj(cam, q));
       if (pts.some((p) => p[2] < 0.4)) return;
-      x.strokeStyle = rgb(col);
       for (let i = 1; i < pts.length; i++) {
         const [ax, ay, az] = pts[i - 1], [bx, by, bz] = pts[i];
+        // a lit cylinder: brightness from how across the light the wire runs, and the glint where the
+        // halfway between light and eye is square to the wire
+        const T = norm(sub(ws[i], ws[i - 1])), m = mul(add(ws[i], ws[i - 1]), 0.5);
+        const eye = norm(sub(cam.eye, m)), H = norm(add(LIGHT, eye));
+        const th = dot(T, H), tl = dot(T, LIGHT), across = 1 - th * th;
+        // and the room's light from behind you: a softer glint where the string comes closest to your eye
+        const te = dot(T, eye), room = 1 - te * te;
+        const k = 0.7 + 0.4 * Math.sqrt(Math.max(0, 1 - tl * tl));
+        // a long bright stretch (lights in a room are big) with a hot middle
+        const glint = Math.max(across ** 12, 0.8 * room ** 16), hot = Math.max(across ** 80, 0.8 * room ** 100);
+        const s = (0.75 * glint + 0.25 * hot + 0.12 * across ** 3) * 255 * shine;
+        const w = width(g, (az + bz) / 2);
         x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by);
-        x.lineWidth = width(g, (az + bz) / 2); x.stroke();
+        x.strokeStyle = rgb([Math.min(255, col[0] * k + s), Math.min(255, col[1] * k + s), Math.min(255, col[2] * k + s)]);
+        x.lineWidth = w; x.stroke();
+        // fat enough to see across: a white-hot line down the middle of the glint
+        if (hot + glint * 0.5 > 0.2 && w > 1.6) {
+          x.strokeStyle = rgb([255, 255, 255], Math.min(1, (hot + glint * 0.5) * shine));
+          x.lineWidth = w * 0.4; x.stroke();
+        }
       }
     };
     for (let s = 0; s < 6; s++) {
-      const col = s < 3 ? C.wound : C.plain, g = GAUGE[s];
+      const wound = s < 3, col = wound ? C.wound : C.plain, g = GAUGE[s], shine = wound ? 0.6 : 1;
       const shake = pl && pl.string === s && age < 1.6;
       const from = shake ? fretU(pl.fret) : 0;
       const run = (a, b, n, wobble) => {
-        const pts = [];
+        const ws = [];
         for (let k = 0; k <= n; k++) {
           const u = a + ((b - a) * k) / n;
           let v = stringV(s, u);
           if (wobble) v += 0.07 * Math.exp(-age * 2.6) * Math.sin((Math.PI * k) / n) * Math.sin(age * 70 + s);
-          pts.push(this.P(cam, u, v, STRING_W));
+          ws.push(toWorld(u, v, STRING_W));
         }
-        return pts;
+        return ws;
       };
-      stroke(run(-0.8, 0, 1), g, col);
-      if (shake && pl.fret > 0) stroke(run(0, from, 4), g, col);
-      stroke(run(from, BOARD_END, shake ? 28 : 10, shake), g, col);
+      stroke(run(-0.8, 0, 2), g, col, shine);
+      if (shake && pl.fret > 0) stroke(run(0, from, Math.max(4, Math.ceil(from * 2))), g, col, shine);
+      stroke(run(from, BOARD_END, shake ? 40 : Math.ceil((BOARD_END - from) * 2), shake), g, col, shine);
     }
   }
 
