@@ -12,6 +12,7 @@
 // except the ticker (read-only) and the bitmap font.
 
 import { glyph } from '../pixelfont.js';
+import { reduceMotion } from '../ticker.js';
 
 // ---- the guitar's own measurements (inches) ----
 // u runs along the strings (nut 0 → saddles S), v across them (+ toward the low e, the edge on top
@@ -664,7 +665,10 @@ export class Neck {
       const c = Math.cos(this.roll), s = Math.sin(this.roll);
       [R, Up] = [add(mul(R, c), mul(Up, s)), add(mul(R, -s), mul(Up, c))];
     }
-    return { eye, F, R, Up, dist, cx: this.cols / 2, cy: this.rows / 2, m: toModel(eye) };
+    // a wrong answer shakes the neck side to side, like shaking your head
+    const age = this.pluck ? this.t - this.pluck.t : 9;
+    const no = this.mood === 'wrong' && age < 0.5 && !reduceMotion ? Math.sin(age * 50) * Math.exp(-age * 7) * this.cols * 0.012 : 0;
+    return { eye, F, R, Up, dist, cx: this.cols / 2 + no, cy: this.rows / 2, m: toModel(eye) };
   }
 
   proj(cam, q) {
@@ -783,6 +787,8 @@ export class Neck {
         const s = (0.75 * glint + 0.25 * hot + 0.12 * across ** 3) * 255 * shine;
         const w = width(g, (az + bz) / 2);
         x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by);
+        // a dark rim, so a string still reads where it crosses the white pearl (lost on the rosewood)
+        x.strokeStyle = rgb([24, 16, 14], 0.55); x.lineWidth = w + 1.1; x.stroke();
         x.strokeStyle = rgb([Math.min(255, col[0] * k + s), Math.min(255, col[1] * k + s), Math.min(255, col[2] * k + s)]);
         x.lineWidth = w; x.stroke();
         // fat enough to see across: a white-hot line down the middle of the glint
@@ -792,8 +798,27 @@ export class Neck {
         }
       }
     };
+    // their shadows on the board, cast along the light: the strings stand up off the pearl
+    const lm = [dot(LIGHT, AX_U), dot(LIGHT, AX_V), dot(LIGHT, AX_W)];
+    if (lm[2] > 0.15) {
+      const h = STRING_W - 0.035, du = (-lm[0] / lm[2]) * h, dv = (-lm[1] / lm[2]) * h;
+      x.strokeStyle = rgb([16, 10, 8], 0.4);
+      for (let s = 0; s < 6; s++) {
+        const n = Math.ceil(BOARD_END * 2), ps = [];
+        for (let k = 0; k <= n; k++) { const u = (BOARD_END * k) / n; ps.push(this.P(cam, u + du, stringV(s, u) + dv, 0.035)); }
+        if (ps.some((p) => p[2] < 0.4)) continue;
+        for (let i = 1; i < ps.length; i++) {
+          x.beginPath(); x.moveTo(ps[i - 1][0], ps[i - 1][1]); x.lineTo(ps[i][0], ps[i][1]);
+          x.lineWidth = width(GAUGE[s], (ps[i - 1][2] + ps[i][2]) / 2) * 1.3; x.stroke();
+        }
+      }
+    }
+    // the one you just answered lights up gold (right) or ice (wrong) for a moment
+    const lit = pl && this.mood !== 'ask' && age < 0.9 ? 1 - age / 0.9 : 0, litCol = this.mood === 'wrong' ? ICE : GOLD;
     for (let s = 0; s < 6; s++) {
-      const wound = s < 3, col = wound ? C.wound : C.plain, g = GAUGE[s], shine = wound ? 0.6 : 1;
+      const wound = s < 3, g = GAUGE[s];
+      let col = wound ? C.wound : C.plain, shine = wound ? 0.6 : 1;
+      if (lit && pl.string === s) { col = col.map((c, i) => c + (litCol[i] - c) * lit); shine *= 1 - lit * 0.6; }
       const shake = pl && pl.string === s && age < 1.6;
       const from = shake ? fretU(pl.fret) : 0;
       const run = (a, b, n, wobble) => {
@@ -829,6 +854,50 @@ export class Neck {
     }
     this.fill(cam, disc(r), base);
     this.fill(cam, disc(r * 0.45, 10), GOLD);
+    if (this.mood !== 'ask' && this.pluck) this.burst(cam, u, v, w, t - this.pluck.t, this.pluck.t);
+  }
+
+  // what an answer does, out on the board (so it turns with the neck):
+  // right = a ring of fire bursts out and embers jump off the spot and fall back;
+  // wrong = a slow ring of frost and cracks of ice shoot out across the board and stay a moment
+  burst(cam, u, v, w, age, seed) {
+    const x = this.lx, rnd = (i) => { const q = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453; return q - Math.floor(q); };
+    const ring = (rad, col, ph) => {
+      x.setLineDash([1, 1 + ph * 5]);
+      this.fill(cam, discPts(u, v, rad, 28).map(([a, b]) => toWorld(a, b, w)), null, col);
+      x.setLineDash([]);
+    };
+    if (this.mood === 'right') {
+      if (age < 0.5) ring(SPOT_R * (1.4 + age * 16), GOLD, age / 0.5);
+      if (age > 0.08 && age < 0.6) ring(SPOT_R * (1.2 + (age - 0.08) * 11), EMBER, (age - 0.08) / 0.52);
+      for (let i = 0; i < 14; i++) {
+        const life = 0.55 + rnd(i) * 0.35;
+        if (age > life) continue;
+        const a = (i / 14) * Math.PI * 2 + rnd(i + 20), d = SPOT_R + age * (1.6 + rnd(i + 40) * 1.8);
+        const up = age * (3 + rnd(i + 60) * 3) - age * age * 9, k = age / life;
+        if (w + up < 0.03) continue;
+        const col = k < 0.4 ? GOLD : EMBER, rad = 0.05 * (1 - k * 0.6);
+        this.fill(cam, discPts(u + Math.cos(a) * d, v + Math.sin(a) * d, rad, 6).map(([p, q]) => toWorld(p, q, w + up)), col);
+      }
+    } else if (this.mood === 'wrong') {
+      if (age < 0.9) ring(SPOT_R * (1.3 + age * 6), ICE, age / 0.9);
+      if (age < 1.1) {
+        const grow = Math.min(1, age / 0.18), fade = age > 0.7 ? (age - 0.7) / 0.4 : 0;
+        x.strokeStyle = rgb(age > 0.7 ? [200, 230, 255] : ICE, 1 - fade);
+        for (let i = 0; i < 7; i++) {
+          // each crack a crooked line out from the spot, with a kink
+          const a = (i / 7) * Math.PI * 2 + rnd(i) * 0.6, len = (0.35 + rnd(i + 10) * 0.45) * grow;
+          const kink = a + (rnd(i + 30) - 0.5) * 0.9;
+          const p0 = [u + Math.cos(a) * SPOT_R, v + Math.sin(a) * SPOT_R];
+          const p1 = [p0[0] + Math.cos(a) * len * 0.5, p0[1] + Math.sin(a) * len * 0.5];
+          const p2 = [p1[0] + Math.cos(kink) * len * 0.5, p1[1] + Math.sin(kink) * len * 0.5];
+          const q = [p0, p1, p2].map(([a2, b2]) => this.P(cam, a2, b2, 0.04));
+          if (q.some((p) => p[2] < 0.4)) continue;
+          x.beginPath(); x.moveTo(q[0][0], q[0][1]); x.lineTo(q[1][0], q[1][1]); x.lineTo(q[2][0], q[2][1]);
+          x.lineWidth = 1; x.stroke();
+        }
+      }
+    }
   }
 
   // where the spot is on screen (scene pixels) and about how big
