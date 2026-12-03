@@ -80,6 +80,16 @@ const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 export const EMBER = [255, 106, 43], GOLD = [255, 196, 90], ICE = [120, 196, 255], BONE = [236, 223, 196];
 // answers: green = right, red = wrong (with a light tint of each for hot centres and sparks)
 export const GREEN = [92, 222, 108], GREEN_HI = [196, 255, 176], RED = [244, 66, 54], RED_HI = [255, 156, 128];
+// which right-answer effect: 'trip' (pixel vortex + rainbow ripples through the wood) or 'classic'
+// (the green ring and sparks it had first, kept as the backup)
+const RIGHT_FX = 'trip';
+// a hue (degrees) at a lightness, as rgb: the trip's colours
+const hue = (h, l = 0.6) => {
+  h = (((h % 360) + 360) % 360) / 60;
+  const c = 1 - Math.abs(2 * l - 1), x = c * (1 - Math.abs((h % 2) - 1)), m = l - c / 2;
+  const [r, g, b] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x];
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+};
 // lit from above; metal also throws the light back at you when a face turns toward it
 const shade = (c, n, toEye, metal) => {
   const d = dot(n, LIGHT);
@@ -828,7 +838,8 @@ export class Neck {
       }
     }
     // the one you just answered lights up green (right) or red (wrong) for a moment
-    const lit = pl && this.mood !== 'ask' && age < 0.9 ? 1 - age / 0.9 : 0, litCol = this.mood === 'wrong' ? RED : GREEN;
+    const lit = pl && this.mood !== 'ask' && age < 0.9 ? 1 - age / 0.9 : 0;
+    const litCol = this.mood === 'wrong' ? RED : RIGHT_FX === 'trip' ? hue(125 + 70 * Math.sin(age * 16), 0.6) : GREEN;
     for (let s = 0; s < 6; s++) {
       const wound = s < 3, g = GAUGE[s];
       let col = wound ? C.wound : C.plain, shine = wound ? 0.6 : 1;
@@ -859,6 +870,12 @@ export class Neck {
     let base = this.mood === 'wrong' ? RED : this.mood === 'right' ? GREEN : EMBER;
     let core = this.mood === 'wrong' ? RED_HI : this.mood === 'right' ? GREEN_HI : GOLD;
     let r = SPOT_R * (1 + (this.mood === 'ask' ? 0.12 * Math.sin(t * 4) : 0.1));
+    if (this.mood === 'right' && RIGHT_FX === 'trip' && this.pluck) {
+      // the trip: the spot pulses and cycles colour with it
+      const a = t - this.pluck.t;
+      r = SPOT_R * (1.15 + 0.15 * Math.sin(a * 30));
+      base = hue(125 + 70 * Math.sin(a * 16), 0.58); core = hue(125 + 70 * Math.sin(a * 16 + 2.5), 0.75);
+    }
     if (this.mood === 'wrong' && this.pluck) {
       // wrong: the spot deflates and goes dull, like it lost its fire
       const k = Math.min(1, (t - this.pluck.t) / 0.35);
@@ -890,7 +907,21 @@ export class Neck {
       this.fill(cam, discPts(u, v, rad, 28).map(([a, b]) => toWorld(a, b, w)), null, col);
       x.setLineDash([]);
     };
-    if (this.mood === 'right') {
+    if (this.mood === 'right' && RIGHT_FX === 'trip') {
+      // the trip: a teeming swarm of pixels spirals out of the spot like a vortex, every one cycling
+      // colour (greens through cyan and gold, the odd magenta), inner ones spinning fastest.
+      // (the rainbow ripples through the wood are in frame(), the colour-cycling string in strings())
+      for (let i = 0; i < 96; i++) {
+        const life = 0.55 + rnd(i) * 0.35;
+        if (age > life) continue;
+        const k = age / life, sp = 0.9 + rnd(i + 1) * 2.4, d = SPOT_R * 0.8 + age * sp * (1 - age * 0.45);
+        const a = rnd(i + 2) * Math.PI * 2 + age * (7 / (1 + d * 2.5)) * (i % 2 ? 1 : -1) * 0.6 + age * 5;
+        const h = i % 9 === 0 ? 300 + 40 * Math.sin(age * 20 + i) : 125 + 75 * Math.sin(rnd(i + 3) * 6.28 + age * 14);
+        const lift = 0.03 * Math.sin(age * 25 + i);
+        this.fill(cam, discPts(u + Math.cos(a) * d, v + Math.sin(a) * d, 0.028 + 0.025 * (1 - k), 5).map(([p, q]) => toWorld(p, q, w + lift)), hue(h, 0.55 + 0.2 * (1 - k)));
+      }
+    } else if (this.mood === 'right') {
+      // the classic (kept as the backup; RIGHT_FX = 'classic' brings it back)
       if (age < 0.5) ring(SPOT_R * (1.4 + age * 16), GREEN_HI, age / 0.5);
       if (age > 0.08 && age < 0.6) ring(SPOT_R * (1.2 + (age - 0.08) * 11), GREEN, (age - 0.08) / 0.52);
       for (let i = 0; i < 14; i++) {
@@ -952,6 +983,10 @@ export class Neck {
     // a wrong answer drains the neck: colour and light go out of it for a moment (the red stays)
     const wa = this.pluck ? t - this.pluck.t : 9;
     const gloom = this.mood === 'wrong' && wa < 1 ? (wa < 0.12 ? wa / 0.12 : Math.max(0, 1 - (wa - 0.45) / 0.55)) : 0;
+    // a right answer (the trip) sends rainbow ripples out through the wood from the spot: bands of
+    // colour rolling outward, pixels flickering in them, all fading as it goes
+    const sp = this.mood === 'right' && RIGHT_FX === 'trip' && wa < 0.85 && this.spot && cam.m[2] > 0.05 ? this.spotAt(cam, this.spot.string, this.spot.fret) : null;
+    const tripFade = sp ? 1 - wa / 0.85 : 0, front = sp ? sp.r * (2 + wa * 30) : 0, tick = Math.floor(wa * 30);
     for (let i = 0, p = 0; i < d.length; i += 4, p++) {
       const a = d[i + 3];
       if (a < 90) { d[i + 3] = 0; continue; }
@@ -961,6 +996,19 @@ export class Neck {
       if (gloom && !(r > 100 && r > g * 1.8)) {
         const l = (r + g + b) / 3, m = 1 - 0.4 * gloom, s = 0.75 * gloom;
         r = (r + (l - r) * s) * m; g = (g + (l - g) * s) * m; b = (b + (l - b) * s) * m;
+      }
+      if (sp) {
+        const dx = (p % this.cols) - sp.x, dy = Math.floor(p / this.cols) - sp.y, dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < front) {
+          const q = dist / sp.r, env = Math.exp(-(front - dist) / (sp.r * 8)) * tripFade;
+          const band = Math.sin(q * 1.1 - wa * 16) > 0.15;
+          const fl = (((p * 2654435761) >>> 0) ^ (tick * 40503)) % 7 === 0; // pixels flickering in the bands
+          const amt = Math.min(0.85, env * (band ? 0.6 : 0.12) * (fl ? 1.7 : 1));
+          if (amt > 0.03) {
+            const c = hue(125 + 80 * Math.sin(q * 0.35 - wa * 9) + (fl ? 160 : 0), 0.58);
+            r += (c[0] - r) * amt; g += (c[1] - g) * amt; b += (c[2] - b) * amt;
+          }
+        }
       }
       d[i] = Math.min(255, r); d[i + 1] = Math.min(255, g); d[i + 2] = Math.min(255, b);
       d[i + 3] = 255;
