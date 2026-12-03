@@ -3,7 +3,7 @@
 import { subscribe, reduceMotion } from '../ticker.js';
 import { PixelText, ICONS } from '../pixeltext.js';
 import { tap } from '../haptic.js';
-import { Neck, shapeOf, FRETS, EMBER, GOLD, ICE, BONE } from './neck.js';
+import { Neck, shapeOf, FRETS, GREEN, RED, BONE } from './neck.js';
 
 const SHARP = ['c', 'c♯', 'd', 'd♯', 'e', 'f', 'f♯', 'g', 'g♯', 'a', 'a♯', 'b'];
 const FLATN = ['', 'd♭', '', 'e♭', '', '', 'g♭', '', 'a♭', '', 'b♭', ''];
@@ -31,30 +31,33 @@ const icon = (rows) => ({ pts: rows.flatMap((r, y) => [...r].map((c, x) => (c ==
 const SPEAKER_ON = icon(['...#.....', '..##..#..', '####...#.', '####.#.#.', '####...#.', '..##..#..', '...#.....']);
 const SPEAKER_OFF = icon(['...#.....', '..##.....', '####.#.#.', '####..#..', '####.#.#.', '..##.....', '...#.....']);
 
-// ---- a plucked string (karplus-strong), made once per note ----
+// ---- the answer sound: not the note itself, just right or wrong ----
+// right = a bright little fifth going up (G → D, with a shimmer); wrong = a soft low buzz stepping down
 let ac = null;
-const plucks = new Map();
-function pluck(midi) {
+function chime(right) {
   try {
     ac ||= new AudioContext();
     if (ac.state === 'suspended') ac.resume();
-    let buf = plucks.get(midi);
-    if (!buf) {
-      const sr = ac.sampleRate, len = Math.floor(sr * 1.8), hz = 440 * 2 ** ((midi - 69) / 12);
-      buf = ac.createBuffer(1, len, sr);
-      const out = buf.getChannelData(0), n = Math.max(2, Math.round(sr / hz)), ring = new Float32Array(n);
-      for (let i = 0; i < n; i++) ring[i] = Math.random() * 2 - 1;
-      let lp = 0;
-      for (let i = 0; i < len; i++) { // a softer pick: a touch of low-pass on the burst
-        const j = i % n, nxt = ring[(i + 1) % n];
-        const y = 0.5 * (ring[j] + nxt) * 0.996;
-        lp += (y - lp) * 0.6; ring[j] = y; out[i] = lp * Math.min(1, i / 40);
-      }
-      plucks.set(midi, buf);
+    const t0 = ac.currentTime + 0.01, out = ac.createGain();
+    out.gain.value = 0.2; out.connect(ac.destination);
+    const note = (hz, at, dur, type, peak, to = out) => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.value = hz;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(peak, at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      o.connect(g).connect(to); o.start(at); o.stop(at + dur + 0.02);
+    };
+    if (right) {
+      note(784, t0, 0.16, 'triangle', 0.9);
+      note(1175, t0 + 0.08, 0.38, 'triangle', 1);
+      note(2349, t0 + 0.08, 0.22, 'sine', 0.18);
+    } else {
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 700; lp.connect(out);
+      note(196, t0, 0.14, 'square', 0.7, lp);
+      note(147, t0 + 0.11, 0.3, 'square', 0.7, lp);
     }
-    const src = ac.createBufferSource(), gain = ac.createGain();
-    src.buffer = buf; gain.gain.value = 0.32;
-    src.connect(gain).connect(ac.destination); src.start();
   } catch { /* no audio: fine */ }
 }
 
@@ -98,10 +101,11 @@ export function startNotes(root) {
     b.addEventListener('pointerleave', () => { b.hover = false; paintKey(b); });
   }
   function paintKey(b) {
-    const col = b.state === 'right' ? EMBER : b.state === 'wrong' ? ICE : b.state === 'answer' ? GOLD : b.hover ? BONE : DIM;
+    // green = right (or the right answer, shown when you missed), red = the wrong one you hit
+    const col = b.state === 'right' || b.state === 'answer' ? GREEN : b.state === 'wrong' ? RED : b.hover ? BONE : DIM;
     paint(b.firstChild, b.lines, b.cellSize, col);
-    b.classList.toggle('lit', !!b.state);
-    b.classList.toggle('icy', b.state === 'wrong');
+    b.classList.toggle('lit', b.state === 'right' || b.state === 'answer');
+    b.classList.toggle('wrong', b.state === 'wrong');
   }
   keys.forEach(paintKey);
 
@@ -154,9 +158,9 @@ export function startNotes(root) {
     keys[pc].state = right ? 'right' : 'wrong'; paintKey(keys[pc]);
     if (!right) { keys[truth].state = 'answer'; paintKey(keys[truth]); }
     neck.mood = right ? 'right' : 'wrong';
-    neck.setLabel(name(truth), right ? GOLD : ICE);
+    neck.setLabel(name(truth), right ? GREEN : RED);
     neck.pluck = { string: cur.string, fret: cur.fret, t: neck.t };
-    if (store.sound) pluck(OPEN[cur.string] + cur.fret);
+    if (store.sound) chime(right);
     $('#say').textContent = right ? `yes, ${name(truth)}` : `no, it's ${name(truth)}`;
     setTimeout(ask, right ? (reduceMotion ? 700 : 950) : 1900);
   }

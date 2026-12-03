@@ -78,6 +78,8 @@ const C = {
 };
 const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 export const EMBER = [255, 106, 43], GOLD = [255, 196, 90], ICE = [120, 196, 255], BONE = [236, 223, 196];
+// answers: green = right, red = wrong (with a light tint of each for hot centres and sparks)
+export const GREEN = [92, 222, 108], GREEN_HI = [196, 255, 176], RED = [244, 66, 54], RED_HI = [255, 156, 128];
 // lit from above; metal also throws the light back at you when a face turns toward it
 const shade = (c, n, toEye, metal) => {
   const d = dot(n, LIGHT);
@@ -769,33 +771,48 @@ export class Neck {
     const pl = this.pluck, age = pl ? t - pl.t : 9, x = this.lx;
     // never thinner than a hair, and the floor keeps the order (low e still the fattest) zoomed out
     const width = (g, z) => Math.max((g * this.f) / z, 0.8 + g * 10);
+    // one unbroken line through the points (a see-through stroke drawn in pieces darkens where they meet)
+    const path = (pts, w) => {
+      x.beginPath(); x.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) x.lineTo(pts[i][0], pts[i][1]);
+      x.lineWidth = w; x.lineJoin = 'round'; x.stroke();
+    };
     const stroke = (ws, g, col, shine) => {
       const pts = ws.map((q) => this.proj(cam, q));
       if (pts.some((p) => p[2] < 0.4)) return;
-      for (let i = 1; i < pts.length; i++) {
-        const [ax, ay, az] = pts[i - 1], [bx, by, bz] = pts[i];
-        // a lit cylinder: brightness from how across the light the wire runs, and the glint where the
-        // halfway between light and eye is square to the wire
-        const T = norm(sub(ws[i], ws[i - 1])), m = mul(add(ws[i], ws[i - 1]), 0.5);
-        const eye = norm(sub(cam.eye, m)), H = norm(add(LIGHT, eye));
-        const th = dot(T, H), tl = dot(T, LIGHT), across = 1 - th * th;
-        // and the room's light from behind you: a softer glint where the string comes closest to your eye
-        const te = dot(T, eye), room = 1 - te * te;
-        const k = 0.7 + 0.4 * Math.sqrt(Math.max(0, 1 - tl * tl));
+      // how the light sits at each point along the wire
+      const T = norm(sub(ws[ws.length - 1], ws[0])), tl = dot(T, LIGHT);
+      const k = 0.7 + 0.4 * Math.sqrt(Math.max(0, 1 - tl * tl));
+      const at = ws.map((q) => {
+        // a lit cylinder: the glint is where the halfway between light and eye is square to the wire,
+        // and the room's light from behind you gives a softer one where the wire comes closest to your eye
+        const eye = norm(sub(cam.eye, q)), H = norm(add(LIGHT, eye));
+        const th = dot(T, H), across = 1 - th * th, te = dot(T, eye), room = 1 - te * te;
         // a long bright stretch (lights in a room are big) with a hot middle
         const glint = Math.max(across ** 12, 0.8 * room ** 16), hot = Math.max(across ** 80, 0.8 * room ** 100);
         const s = (0.75 * glint + 0.25 * hot + 0.12 * across ** 3) * 255 * shine;
-        const w = width(g, (az + bz) / 2);
+        return { c: rgb([Math.min(255, col[0] * k + s), Math.min(255, col[1] * k + s), Math.min(255, col[2] * k + s)]), core: Math.min(1, (hot + glint * 0.5) * shine) };
+      });
+      const ws2 = pts.map((p, i) => (i ? width(g, (pts[i - 1][2] + p[2]) / 2) : width(g, p[2])));
+      const mid = ws2[Math.floor(ws2.length / 2)];
+      // a dark rim underneath, one line, so a string still reads where it crosses the white pearl
+      x.strokeStyle = rgb([24, 16, 14], 0.55); path(pts, mid + 1.1);
+      // then the steel, its shine blended smoothly from point to point; round ends so the pieces
+      // overlap (it's solid, so that's harmless) and no rim peeks through the seams
+      x.lineCap = 'round';
+      for (let i = 1; i < pts.length; i++) {
+        const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
+        const gr = x.createLinearGradient(ax, ay, bx, by);
+        gr.addColorStop(0, at[i - 1].c); gr.addColorStop(1, at[i].c);
         x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by);
-        // a dark rim, so a string still reads where it crosses the white pearl (lost on the rosewood)
-        x.strokeStyle = rgb([24, 16, 14], 0.55); x.lineWidth = w + 1.1; x.stroke();
-        x.strokeStyle = rgb([Math.min(255, col[0] * k + s), Math.min(255, col[1] * k + s), Math.min(255, col[2] * k + s)]);
-        x.lineWidth = w; x.stroke();
-        // fat enough to see across: a white-hot line down the middle of the glint
-        if (hot + glint * 0.5 > 0.2 && w > 1.6) {
-          x.strokeStyle = rgb([255, 255, 255], Math.min(1, (hot + glint * 0.5) * shine));
-          x.lineWidth = w * 0.4; x.stroke();
-        }
+        x.strokeStyle = gr; x.lineWidth = ws2[i]; x.stroke();
+      }
+      x.lineCap = 'butt';
+      // fat enough to see across: a white-hot line down the middle of the glint
+      if (mid > 1.6 && at.some((a) => a.core > 0.2)) {
+        const gr = x.createLinearGradient(pts[0][0], pts[0][1], pts[pts.length - 1][0], pts[pts.length - 1][1]);
+        at.forEach((a, i) => gr.addColorStop(i / (at.length - 1), rgb([255, 255, 255], a.core > 0.2 ? a.core : 0)));
+        x.strokeStyle = gr; path(pts, mid * 0.4);
       }
     };
     // their shadows on the board, cast along the light: the strings stand up off the pearl
@@ -807,14 +824,11 @@ export class Neck {
         const n = Math.ceil(BOARD_END * 2), ps = [];
         for (let k = 0; k <= n; k++) { const u = (BOARD_END * k) / n; ps.push(this.P(cam, u + du, stringV(s, u) + dv, 0.035)); }
         if (ps.some((p) => p[2] < 0.4)) continue;
-        for (let i = 1; i < ps.length; i++) {
-          x.beginPath(); x.moveTo(ps[i - 1][0], ps[i - 1][1]); x.lineTo(ps[i][0], ps[i][1]);
-          x.lineWidth = width(GAUGE[s], (ps[i - 1][2] + ps[i][2]) / 2) * 1.3; x.stroke();
-        }
+        path(ps, width(GAUGE[s], ps[Math.floor(ps.length / 2)][2]) * 1.3);
       }
     }
-    // the one you just answered lights up gold (right) or ice (wrong) for a moment
-    const lit = pl && this.mood !== 'ask' && age < 0.9 ? 1 - age / 0.9 : 0, litCol = this.mood === 'wrong' ? ICE : GOLD;
+    // the one you just answered lights up green (right) or red (wrong) for a moment
+    const lit = pl && this.mood !== 'ask' && age < 0.9 ? 1 - age / 0.9 : 0, litCol = this.mood === 'wrong' ? RED : GREEN;
     for (let s = 0; s < 6; s++) {
       const wound = s < 3, g = GAUGE[s];
       let col = wound ? C.wound : C.plain, shine = wound ? 0.6 : 1;
@@ -841,7 +855,8 @@ export class Neck {
   drawSpot(cam, t) {
     if (!this.spot) return;
     const u = spotU(this.spot.fret), v = stringV(this.spot.string, u), w = STRING_W + 0.01;
-    const base = this.mood === 'wrong' ? ICE : this.mood === 'right' ? GOLD : EMBER;
+    const base = this.mood === 'wrong' ? RED : this.mood === 'right' ? GREEN : EMBER;
+    const core = this.mood === 'wrong' ? RED_HI : this.mood === 'right' ? GREEN_HI : GOLD;
     const r = SPOT_R * (1 + (this.mood === 'ask' ? 0.12 * Math.sin(t * 4) : 0.1));
     const disc = (rad, n = 16) => discPts(u, v, rad, n).map(([a, b]) => toWorld(a, b, w));
     if (this.mood === 'ask') {
@@ -853,13 +868,13 @@ export class Neck {
       }
     }
     this.fill(cam, disc(r), base);
-    this.fill(cam, disc(r * 0.45, 10), GOLD);
+    this.fill(cam, disc(r * 0.45, 10), core);
     if (this.mood !== 'ask' && this.pluck) this.burst(cam, u, v, w, t - this.pluck.t, this.pluck.t);
   }
 
   // what an answer does, out on the board (so it turns with the neck):
-  // right = a ring of fire bursts out and embers jump off the spot and fall back;
-  // wrong = a slow ring of frost and cracks of ice shoot out across the board and stay a moment
+  // right = a green ring bursts out and sparks jump off the spot and fall back;
+  // wrong = a slow red ring, and red cracks shoot out across the board and stay a moment
   burst(cam, u, v, w, age, seed) {
     const x = this.lx, rnd = (i) => { const q = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453; return q - Math.floor(q); };
     const ring = (rad, col, ph) => {
@@ -868,22 +883,22 @@ export class Neck {
       x.setLineDash([]);
     };
     if (this.mood === 'right') {
-      if (age < 0.5) ring(SPOT_R * (1.4 + age * 16), GOLD, age / 0.5);
-      if (age > 0.08 && age < 0.6) ring(SPOT_R * (1.2 + (age - 0.08) * 11), EMBER, (age - 0.08) / 0.52);
+      if (age < 0.5) ring(SPOT_R * (1.4 + age * 16), GREEN_HI, age / 0.5);
+      if (age > 0.08 && age < 0.6) ring(SPOT_R * (1.2 + (age - 0.08) * 11), GREEN, (age - 0.08) / 0.52);
       for (let i = 0; i < 14; i++) {
         const life = 0.55 + rnd(i) * 0.35;
         if (age > life) continue;
         const a = (i / 14) * Math.PI * 2 + rnd(i + 20), d = SPOT_R + age * (1.6 + rnd(i + 40) * 1.8);
         const up = age * (3 + rnd(i + 60) * 3) - age * age * 9, k = age / life;
         if (w + up < 0.03) continue;
-        const col = k < 0.4 ? GOLD : EMBER, rad = 0.05 * (1 - k * 0.6);
+        const col = k < 0.4 ? GREEN_HI : GREEN, rad = 0.05 * (1 - k * 0.6);
         this.fill(cam, discPts(u + Math.cos(a) * d, v + Math.sin(a) * d, rad, 6).map(([p, q]) => toWorld(p, q, w + up)), col);
       }
     } else if (this.mood === 'wrong') {
-      if (age < 0.9) ring(SPOT_R * (1.3 + age * 6), ICE, age / 0.9);
+      if (age < 0.9) ring(SPOT_R * (1.3 + age * 6), RED, age / 0.9);
       if (age < 1.1) {
         const grow = Math.min(1, age / 0.18), fade = age > 0.7 ? (age - 0.7) / 0.4 : 0;
-        x.strokeStyle = rgb(age > 0.7 ? [200, 230, 255] : ICE, 1 - fade);
+        x.strokeStyle = rgb(age > 0.7 ? RED_HI : RED, 1 - fade);
         for (let i = 0; i < 7; i++) {
           // each crack a crooked line out from the spot, with a kink
           const a = (i / 7) * Math.PI * 2 + rnd(i) * 0.6, len = (0.35 + rnd(i + 10) * 0.45) * grow;
@@ -989,18 +1004,20 @@ export class Neck {
       const { pts, cols } = shapeOf(String(n));
       const ox = x * this.cellDev - (cols * L) / 2, oy = y * this.cellDev - 3.5 * L;
       if (ox < -40 || ox > this.canvas.width + 40) continue;
-      ctx.fillStyle = rgb(this.spot && this.spot.fret === n && this.mood !== 'ask' ? GOLD : [126, 112, 92]);
+      ctx.fillStyle = rgb(this.spot && this.spot.fret === n && this.mood !== 'ask' ? (this.mood === 'wrong' ? RED : GREEN) : [126, 112, 92]);
       for (const [px, py] of pts) ctx.fillRect(Math.round(ox + px * L), Math.round(oy + py * L), L - g, L - g);
     }
   }
 
   // label pixels: chunky squares, laid out around an anchor above the spot
-  square(ctx, spot, lx, ly, color, alpha = 1) {
+  square(ctx, spot, lx, ly, color, alpha = 1, rim = false) {
     const L = (this.cssW > 700 ? 4 : 3) * this.dpr;
     const ax = spot.x * this.cellDev, oy = spot.top * this.cellDev - 10 * this.dpr;
     ctx.fillStyle = rgb(color, Math.max(0, Math.min(1, alpha)));
-    const g = L >= 3 ? 1 : 0;
-    ctx.fillRect(Math.round(ax + lx * L), Math.round(oy + ly * L), L - g, L - g);
+    const g = L >= 3 ? 1 : 0, x = Math.round(ax + lx * L), y = Math.round(oy + ly * L);
+    // rim: the cell grown by most of a cell all round, so neighbours join into one outline
+    if (rim) { const b = Math.max(1, Math.round(L * 0.6)); ctx.fillRect(x - b, y - b, L + 2 * b, L + 2 * b); }
+    else ctx.fillRect(x, y, L - g, L - g);
   }
 
   drawLabel(ctx, spot, dt) {
@@ -1008,15 +1025,17 @@ export class Neck {
     if (!lab) return;
     if (lab.born === null) lab.born = this.t;
     const age = this.t - lab.born;
-    const k = 260, c = 2 * Math.sqrt(k) * 0.62;
+    const k = 260, c = 2 * Math.sqrt(k) * 0.62, lit = [];
     for (const p of lab.cells) {
       if (age < p.delay) continue;
       const ax = k * (p.hx - p.x) - c * p.vx, ay = k * (p.hy - p.y) - c * p.vy;
       p.vx += ax * dt; p.vy += ay * dt; p.x += p.vx * dt; p.y += p.vy * dt;
       const settle = Math.min(1, (age - p.delay) / 0.25);
-      const col = settle < 1 ? lerp(GOLD, lab.color, settle) : lab.color;
-      this.square(ctx, spot, p.x, p.y, col, settle * 1.5);
+      lit.push([p.x, p.y, settle < 1 ? lerp(BONE, lab.color, settle) : lab.color, settle * 1.5]);
     }
+    // a dark pixel outline under the letters first, so gold still reads over maple, frets and pearl
+    for (const [x, y, , a] of lit) this.square(ctx, spot, x, y, [18, 11, 9], a * 0.9, true);
+    for (const [x, y, col, a] of lit) this.square(ctx, spot, x, y, col, a);
   }
 }
 
