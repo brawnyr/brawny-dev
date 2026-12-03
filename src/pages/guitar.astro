@@ -17,7 +17,6 @@ import '../styles/global.css';
   <body class="notes">
     <div class="notes-root" id="notes">
       <div class="bar">
-        <a class="home" href="/" aria-label="Back to the music"><span class="icon"></span></a>
         <div class="opts">
           <button class="range"><canvas></canvas></button>
           <button class="sound"><canvas></canvas></button>
@@ -50,15 +49,13 @@ import '../styles/global.css';
   }
   .notes .bar {
     flex: none; height: 56px;
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center; justify-content: flex-end;
     padding: 0 10px; position: relative; z-index: 2;
   }
-  .notes button, .notes .home {
+  .notes button {
     appearance: none; background: none; border: 0; padding: 0; margin: 0; color: inherit;
     cursor: pointer; display: grid; place-items: center; touch-action: manipulation;
   }
-  .notes .home { width: 48px; height: 48px; }
-  .notes .home .icon { width: 30px; height: 33px; }
   .notes .opts { display: flex; gap: 6px; }
   .notes .opts button { min-width: 48px; height: 48px; padding: 0 8px; opacity: 0.8; }
   .notes .opts button:hover { opacity: 1; }
@@ -74,6 +71,6 @@ import '../styles/global.css';
   .notes .key canvas { pointer-events: none; transition: filter 0.3s ease; }
   .notes .key.lit canvas { filter: drop-shadow(0 0 4px rgba(90, 222, 108, 0.75)); }
   .notes .key.wrong canvas { filter: drop-shadow(0 0 4px rgba(244, 66, 54, 0.8)); }
-  .notes .key:focus-visible, .notes .opts button:focus-visible, .notes .home:focus-visible { outline: 1px dashed rgba(236, 223, 196, 0.4); outline-offset: -4px; }
+  .notes .key:focus-visible, .notes .opts button:focus-visible { outline: 1px dashed rgba(236, 223, 196, 0.4); outline-offset: -4px; }
   .notes .key:focus:not(:focus-visible) { outline: none; }
 </style>

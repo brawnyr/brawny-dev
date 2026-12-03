@@ -1,8 +1,6 @@
 // what's this note? A spot lights up on the neck; tap the note. Notes you miss come back sooner.
 
 import { subscribe, reduceMotion } from '../ticker.js';
-import { PixelText, ICONS } from '../pixeltext.js';
-import { tap } from '../haptic.js';
 import { Neck, shapeOf, FRETS, GREEN, RED, BONE } from './neck.js';
 
 const SHARP = ['c', 'c♯', 'd', 'd♯', 'e', 'f', 'f♯', 'g', 'g♯', 'a', 'a♯', 'b'];
@@ -85,11 +83,6 @@ export function startNotes(root) {
   neck.setView(store.view);
   neck.controls($('.view'), (v) => { store.view = v; save(); });
   addEventListener('resize', () => { neck.size(); neck.aim(cur.fret, store.range); });
-
-  // home arrow: the same kinetic arrows as the player's
-  const homePix = new PixelText($('.home .icon'), { cell: 3, glyph: 11, pad: 16, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25, alive: 1 });
-  homePix.setShape('left', ICONS.left(), 10, 11);
-  $('.home').addEventListener('click', () => tap(10));
 
   // keys: naturals along the bottom, sharps / flats between them above, like a keyboard
   const keys = [];
