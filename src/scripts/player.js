@@ -42,16 +42,26 @@ export function startPlayer(root) {
   const blood = new BloodBar($('.blood'));
   // the time in the chunky bitmap pixel font, same size as the recorder's labels
   const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
-  // when the loop you're on went up, under the scrubber in the same pixel font. On a phone
-  // the pixels are 2px instead of 3px, so "uploaded dec 4 6:19am" fits across the screen
-  const phone = matchMedia('(max-width: 560px)');
-  const upPix = new PixelText($('.uploaded'), { cell: phone.matches ? 2 : 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
-  phone.addEventListener('change', () => {
-    upPix.cell = phone.matches ? 2 : 3;
-    const text = upPix.key;
-    upPix.key = null;
+  // when the loop you're on went up, under the scrubber in the same pixel font. It's sized to the
+  // room the scrubber has, so it never runs into the volume or time: 3px pixels when the whole
+  // "uploaded dec 4 6:19am" fits, 2px when it's narrower, then just the day, then nothing
+  const barEl = $('.bar');
+  const upPix = new PixelText($('.uploaded'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
+  let upText = '';
+  function fitUploaded() {
+    const room = barEl.clientWidth;
+    const day = upText.replace(/ \S+$/, '');
+    const wide = (t) => upPix.rasterize(t).cols;
+    let cell = 3, text = upText;
+    if (!upText) text = '';
+    else if (wide(upText) * 3 <= room) cell = 3;
+    else if (wide(upText) * 2 <= room) cell = 2;
+    else if (wide(day) * 2 <= room) { cell = 2; text = day; }
+    else text = '';
+    if (cell !== upPix.cell) { upPix.cell = cell; upPix.key = null; }
     upPix.setText(text);
-  });
+  }
+  new ResizeObserver(fitUploaded).observe(barEl);
 
   // every loop in the middle of the screen, newest first: scroll and tap one to select it,
   // then press play to hear it (like the arrows)
@@ -166,7 +176,8 @@ export function startPlayer(root) {
     list.setCurrent(toList(item));
     // the date shows under the scrubber; screen readers hear it with the title
     const added = when(item.added);
-    upPix.setText(added ? `uploaded ${added}` : '');
+    upText = added ? `uploaded ${added}` : '';
+    fitUploaded();
     titleSr.textContent = added ? `${item.title}, added ${added}` : item.title;
     if (hasMS) {
       navigator.mediaSession.metadata = new MediaMetadata({

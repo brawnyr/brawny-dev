@@ -116,7 +116,7 @@ body {
 .player button:hover:not(:disabled) { background: none; }
 .player .icon { display: block; }
 
-.player .now { min-width: 0; display: grid; gap: 8px; }
+.player .now { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .player .bar { position: relative; height: 18px; cursor: pointer; touch-action: none; }
 /* reaches above the bar: on a loop restart the strip burns up and its embers rise into this */
 .player .bar canvas { position: absolute; left: 0; top: -30px; width: 100%; height: 48px; display: block; pointer-events: none; }
@@ -133,7 +133,7 @@ body {
      player fades in from see-through so the jungle runs down behind them */
   :root { --player-h: 150px; }
   .player {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto;
     grid-template-areas: "controls" "bar" "uploaded";
     justify-items: center;
