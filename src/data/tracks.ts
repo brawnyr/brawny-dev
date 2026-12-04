@@ -22,4 +22,5 @@ export const tracks: Track[] = [
   { id: 'loop4', title: 'loop4', kind: 'loop', src: '/music/loop4.wav', added: '2026-12-02T07:05:00-05:00' },
   { id: 'loop5', title: 'loop5', kind: 'loop', src: '/music/loop5.wav', added: '2026-12-04T06:19:00-05:00' },
   { id: 'loop6', title: 'loop6', kind: 'loop', src: '/music/loop6.wav', added: '2026-12-04T06:55:00-05:00' },
+  { id: 'loop7', title: 'loop7', kind: 'loop', src: '/music/loop7.wav', added: '2026-12-04T14:47:00-05:00' },
 ];
