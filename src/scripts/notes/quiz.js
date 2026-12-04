@@ -1,4 +1,5 @@
-// what's this note? A spot lights up on the neck; tap the note. Notes you miss come back sooner.
+// what's this note? A spot lights up on the neck; tap the note. Every spot is as likely as any other,
+// just never the same one twice in a row.
 
 import { subscribe, reduceMotion } from '../ticker.js';
 import { Neck, shapeOf, FRETS, GREEN, RED, BONE } from './neck.js';
@@ -74,7 +75,8 @@ export function startNotes(root) {
   const KEY = 'brawny-notes';
   let store = {};
   try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-  store.range ||= 12; store.sound ??= true; store.w ||= {};
+  store.range ||= 12; store.sound ??= true;
+  delete store.w; // misses used to be tracked to bring them back sooner; it's plain random now
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch {} };
 
   const neck = new Neck($('#neck'));
@@ -131,15 +133,10 @@ export function startNotes(root) {
   const id = (s, f) => `${s}-${f}`;
   function pick() {
     const all = [];
-    let total = 0;
     for (let s = 0; s < 6; s++) for (let f = 1; f <= store.range; f++) {
-      if (SKIP.has(f) || id(s, f) === last) continue;
-      const w = store.w[id(s, f)] ?? 1;
-      all.push([s, f, w]); total += w;
+      if (!SKIP.has(f) && id(s, f) !== last) all.push({ string: s, fret: f });
     }
-    let r = Math.random() * total;
-    for (const [s, f, w] of all) if ((r -= w) <= 0) return { string: s, fret: f };
-    return { string: all[0][0], fret: all[0][1] };
+    return all[Math.floor(Math.random() * all.length)];
   }
   function ask() {
     cur = pick();
@@ -155,11 +152,7 @@ export function startNotes(root) {
     if (busy) return;
     busy = true;
     const truth = (OPEN[cur.string] + cur.fret) % 12;
-    const right = pc === truth, k = id(cur.string, cur.fret);
-    const w = store.w[k] ?? 1;
-    store.w[k] = right ? Math.max(1, w * 0.6) : Math.min(9, w + 3);
-    if (store.w[k] === 1) delete store.w[k];
-    save();
+    const right = pc === truth;
     keys[pc].state = right ? 'right' : 'wrong'; paintKey(keys[pc]);
     if (!right) { keys[truth].state = 'answer'; paintKey(keys[truth]); }
     neck.mood = right ? 'right' : 'wrong';
