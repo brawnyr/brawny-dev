@@ -121,6 +121,8 @@ body {
 /* reaches above the bar: on a loop restart the strip burns up and its embers rise into this */
 .player .bar canvas { position: absolute; left: 0; top: -30px; width: 100%; height: 48px; display: block; pointer-events: none; }
 .player .time { justify-self: end; min-width: 60px; }
+/* when the loop went up, under the scrubber; dimmer than the time so it stays out of the way */
+.player .uploaded { justify-self: start; opacity: 0.6; pointer-events: none; }
 .player .volume { position: relative; width: 64px; height: 22px; cursor: pointer; touch-action: none; }
 /* overhangs the slider by 12px (PAD in volumebar.js) so pixels the pointer knocks away aren't clipped */
 .player .volume canvas { position: absolute; inset: -12px; width: calc(100% + 24px); height: calc(100% + 24px); display: block; pointer-events: none; }
@@ -132,8 +134,8 @@ body {
   :root { --player-h: 150px; }
   .player {
     grid-template-columns: 1fr;
-    grid-template-rows: auto auto;
-    grid-template-areas: "controls" "bar";
+    grid-template-rows: auto auto auto;
+    grid-template-areas: "controls" "bar" "uploaded";
     justify-items: center;
     align-content: end;
     gap: 10px;
@@ -146,6 +148,7 @@ body {
   .player .now { display: contents; }
   .player .controls { grid-area: controls; gap: 18px; }
   .player .bar { grid-area: bar; justify-self: stretch; }
+  .player .uploaded { grid-area: uploaded; justify-self: center; }
   .player .time { display: none; }
   .player .volume { display: none; } /* phones: hardware volume buttons */
 }

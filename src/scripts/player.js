@@ -42,6 +42,16 @@ export function startPlayer(root) {
   const blood = new BloodBar($('.blood'));
   // the time in the chunky bitmap pixel font, same size as the recorder's labels
   const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
+  // when the loop you're on went up, under the scrubber in the same pixel font. On a phone
+  // the pixels are 2px instead of 3px, so "uploaded dec 4 6:19am" fits across the screen
+  const phone = matchMedia('(max-width: 560px)');
+  const upPix = new PixelText($('.uploaded'), { cell: phone.matches ? 2 : 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
+  phone.addEventListener('change', () => {
+    upPix.cell = phone.matches ? 2 : 3;
+    const text = upPix.key;
+    upPix.key = null;
+    upPix.setText(text);
+  });
 
   // every loop in the middle of the screen, newest first: scroll and tap one to select it,
   // then press play to hear it (like the arrows)
@@ -52,7 +62,7 @@ export function startPlayer(root) {
       if (item && item !== cur) select(item, false);
     },
   });
-  list.setItems(items.slice().reverse().map((t) => ({ title: t.title, added: when(t.added) })));
+  list.setItems(items.slice().reverse().map((t) => ({ title: t.title })));
 
   // pixel buttons: the play button is a ring of pixels around a triangle that
   // re-forms into pause bars; prev / next are small pixel glyphs
@@ -132,7 +142,7 @@ export function startPlayer(root) {
     blood.setPlaying(on);
     showPlayIcon(on);
     playPix.heat = on ? 0.6 : 0;
-    prevPix.heat = nextPix.heat = timePix.heat = on ? 0.5 : 0;
+    prevPix.heat = nextPix.heat = timePix.heat = upPix.heat = on ? 0.5 : 0;
     // one global mode for the whole page: ice when idle, fire while playing
     document.dispatchEvent(new CustomEvent('brawny:playing', { detail: { on, item: cur } }));
   }
@@ -154,8 +164,9 @@ export function startPlayer(root) {
     stopAll();
     cur = item;
     list.setCurrent(toList(item));
-    // the date shows under the name in the list; screen readers hear it here too
+    // the date shows under the scrubber; screen readers hear it with the title
     const added = when(item.added);
+    upPix.setText(added ? `uploaded ${added}` : '');
     titleSr.textContent = added ? `${item.title}, added ${added}` : item.title;
     if (hasMS) {
       navigator.mediaSession.metadata = new MediaMetadata({
