@@ -11,7 +11,8 @@ import { textShape } from './pixelfont.js';
 const ROW = 56; // px per row: an easy target for a thumb
 const BUFFER = 6; // rows kept drawn above and below the visible ones
 const TITLE = 3; // pixel cell size for the names (and the selected loop's date)
-const DATE_GAP = 5; // px between the selected name and its date
+const DATE_GAP = 10; // px between the selected name and its date
+const EXTRA = 31; // px the selected row grows by to fit its date, so nothing touches
 const EDGE = 40; // px of fade at the top and bottom (rows can scroll out of it)
 
 // the same palettes as the kinetic pixels: the loop you're on burns, the rest are ice
@@ -95,13 +96,19 @@ export class LoopList {
     if (i === this.current) return;
     this.current = i;
     this.active = i;
+    this.render(true); // lay the taller row out first, so scrolling to it lands right
     if (!this.started) { this.started = true; this.centre(i); }
     else this.reveal(i, true);
     this.render(true);
   }
 
+  // where row i sits and how tall it is: the loop you're on is taller (it carries its date),
+  // so every row below it moves down by EXTRA
+  rowY(i) { return this.top + i * ROW + (this.current >= 0 && i > this.current ? EXTRA : 0); }
+  rowH(i) { return i === this.current ? ROW + EXTRA : ROW; }
+
   centre(i) {
-    this.scroll.scrollTop = Math.max(0, this.top + i * ROW - (this.scroll.clientHeight - ROW) / 2);
+    this.scroll.scrollTop = Math.max(0, this.rowY(i) - (this.scroll.clientHeight - this.rowH(i)) / 2);
   }
 
   // ---- rows: only the ones near the screen exist ----
@@ -109,7 +116,7 @@ export class LoopList {
     const n = this.items.length, h = this.scroll.clientHeight;
     if (!h) return;
     // a short list sits in the middle; a long one scrolls, with room to clear the faded edges
-    const content = n * ROW;
+    const content = n * ROW + (this.current >= 0 && this.current < n ? EXTRA : 0);
     this.long = content + EDGE * 2 > h + 1;
     this.root.classList.toggle('long', this.long);
     const top = this.long ? EDGE : Math.round((h - content) / 2);
@@ -131,7 +138,7 @@ export class LoopList {
         this.rows.set(i, row);
         this.space.appendChild(row);
       }
-      const key = `${i}|${i === this.current}|${i === this.active}|${width}|${this.top}|${this.items[i].title}|${this.items[i].added}`;
+      const key = `${i}|${this.rowY(i)}|${i === this.current}|${i === this.active}|${width}|${this.top}|${this.items[i].title}|${this.items[i].added}`;
       if (force || row._key !== key) this.drawRow(row, i, width, key);
     }
     this.placeThumb();
@@ -150,14 +157,15 @@ export class LoopList {
     const item = this.items[i], cur = i === this.current;
     row.dataset.i = i;
     row.id = `loop-row-${i}`;
-    row.style.transform = `translateY(${this.top + i * ROW}px)`;
+    row.style.transform = `translateY(${this.rowY(i)}px)`;
+    row.style.height = `${this.rowH(i)}px`;
     row.classList.toggle('current', cur);
     row.classList.toggle('active', i === this.active);
     row.setAttribute('aria-selected', String(cur));
     row.setAttribute('aria-label', item.added ? `${item.title}, added ${item.added}` : item.title);
 
     const cv = row.firstChild, dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = width, h = ROW;
+    const w = width, h = this.rowH(i);
     cv.width = Math.round(w * dpr);
     cv.height = Math.round(h * dpr);
     cv.style.width = `${w}px`;
@@ -173,7 +181,7 @@ export class LoopList {
     const x = Math.round((w - tw) / 2);
     const y = Math.round((h - 7 * TITLE - (date ? DATE_GAP + 7 * TITLE : 0)) / 2);
     drawText(g, text, x, y, TITLE, cur ? FIRE : ICE, cur ? 1 : 0.85, i * 13);
-    if (date) drawText(g, date, Math.round((w - textW(date, TITLE)) / 2), y + 7 * TITLE + DATE_GAP, TITLE, FIRE, 0.5, i * 13 + 7);
+    if (date) drawText(g, date, Math.round((w - textW(date, TITLE)) / 2), y + 7 * TITLE + DATE_GAP, TITLE, FIRE, 0.45, i * 13 + 7);
     if (cur) {
       const my0 = y + (7 * TITLE) / 2 - 4;
       for (let my = 0; my < 3; my++) for (let mx = 0; mx < 3; mx++) {
@@ -204,10 +212,10 @@ export class LoopList {
   }
 
   reveal(i, smooth = false) {
-    const top = this.top + i * ROW, h = this.scroll.clientHeight, st = this.scroll.scrollTop;
+    const top = this.rowY(i), rh = this.rowH(i), h = this.scroll.clientHeight, st = this.scroll.scrollTop;
     let to = null;
     if (top < st + EDGE) to = top - EDGE;
-    else if (top + ROW > st + h - EDGE) to = top + ROW - h + EDGE;
+    else if (top + rh > st + h - EDGE) to = top + rh - h + EDGE;
     if (to !== null) this.scroll.scrollTo({ top: Math.max(0, to), behavior: smooth ? 'smooth' : 'auto' });
   }
 
