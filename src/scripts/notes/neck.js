@@ -80,9 +80,11 @@ const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 export const EMBER = [255, 106, 43], GOLD = [255, 196, 90], ICE = [120, 196, 255], BONE = [236, 223, 196];
 // answers: green = right, red = wrong (with a light tint of each for hot centres and sparks)
 export const GREEN = [92, 222, 108], GREEN_HI = [196, 255, 176], RED = [244, 66, 54], RED_HI = [255, 156, 128];
-// which right-answer effect: 'trip' (pixel vortex + rainbow ripples through the wood) or 'classic'
-// (the green ring and sparks it had first, kept as the backup)
-const RIGHT_FX = 'trip';
+// which right-answer effect: 'mirror' (the wrong animation turned inside out, in green: a nod
+// instead of a head-shake, the neck lighting up instead of draining, the spot swelling, the ring
+// bursting out, flecks springing up), 'classic' (the green ring and sparks it had first, the
+// fallback) or 'trip' (pixel vortex + rainbow ripples through the wood)
+const RIGHT_FX = 'mirror';
 // a hue (degrees) at a lightness, as rgb: the trip's colours
 const hue = (h, l = 0.6) => {
   h = (((h % 360) + 360) % 360) / 60;
@@ -680,7 +682,9 @@ export class Neck {
     // a wrong answer shakes the neck side to side, like shaking your head
     const age = this.pluck ? this.t - this.pluck.t : 9;
     const no = this.mood === 'wrong' && age < 0.7 && !reduceMotion ? Math.sin(age * 30) * Math.exp(-age * 4.5) * this.cols * 0.014 : 0;
-    return { eye, F, R, Up, dist, cx: this.cols / 2 + no, cy: this.rows / 2, m: toModel(eye) };
+    // and a right one (the mirror) nods it, up and down, like nodding yes
+    const yes = this.mood === 'right' && RIGHT_FX === 'mirror' && age < 0.7 && !reduceMotion ? Math.sin(age * 24) * Math.exp(-age * 5) * this.rows * 0.016 : 0;
+    return { eye, F, R, Up, dist, cx: this.cols / 2 + no, cy: this.rows / 2 + yes, m: toModel(eye) };
   }
 
   proj(cam, q) {
@@ -882,6 +886,12 @@ export class Neck {
       r = SPOT_R * (1.1 - 0.45 * k);
       base = lerp(RED, [112, 28, 24], k); core = lerp(RED_HI, [140, 38, 32], k);
     }
+    if (this.mood === 'right' && RIGHT_FX === 'mirror' && this.pluck) {
+      // right (the mirror): the spot swells up and goes hot, springing a little past and settling
+      const a = t - this.pluck.t, k = 1 - Math.exp(-a * 9) * Math.cos(a * 18);
+      r = SPOT_R * (1.1 + 0.35 * k);
+      base = lerp(GREEN, GREEN_HI, Math.min(1, k) * 0.35); core = lerp(GREEN_HI, [240, 255, 232], Math.min(1, k));
+    }
     const disc = (rad, n = 16) => discPts(u, v, rad, n).map(([a, b]) => toWorld(a, b, w));
     if (this.mood === 'ask') {
       const ph = (t * 0.9) % 1;
@@ -920,8 +930,19 @@ export class Neck {
         const lift = 0.03 * Math.sin(age * 25 + i);
         this.fill(cam, discPts(u + Math.cos(a) * d, v + Math.sin(a) * d, 0.028 + 0.025 * (1 - k), 5).map(([p, q]) => toWorld(p, q, w + lift)), hue(h, 0.55 + 0.2 * (1 - k)));
       }
+    } else if (this.mood === 'right' && RIGHT_FX === 'mirror') {
+      // the wrong one turned inside out: the ring bursts out of the spot, the dashes opening as it goes
+      if (age < 0.4) { const k = age / 0.4; ring(SPOT_R * (1 + k * 2.4), lerp(GREEN_HI, GREEN, k), k); }
+      // and bright flecks spring up off the spot, fast then slowing, instead of dropping
+      for (let i = 0; i < 9; i++) {
+        const life = 0.55 + rnd(i) * 0.3;
+        if (age > life) continue;
+        const k = age / life, a = (i / 9) * Math.PI * 2 + rnd(i + 20) * 0.8, d = SPOT_R * (0.9 + k * 1.6);
+        const up = (1 - (1 - k) * (1 - k)) * (0.4 + rnd(i + 40) * 0.25);
+        this.fill(cam, discPts(u + Math.cos(a) * d, v + Math.sin(a) * d, 0.035, 6).map(([p, q]) => toWorld(p, q, w + up)), lerp(GREEN_HI, GREEN, k));
+      }
     } else if (this.mood === 'right') {
-      // the classic (kept as the backup; RIGHT_FX = 'classic' brings it back)
+      // the classic (the fallback; RIGHT_FX = 'classic' brings it back)
       if (age < 0.5) ring(SPOT_R * (1.4 + age * 16), GREEN_HI, age / 0.5);
       if (age > 0.08 && age < 0.6) ring(SPOT_R * (1.2 + (age - 0.08) * 11), GREEN, (age - 0.08) / 0.52);
       for (let i = 0; i < 14; i++) {
@@ -982,7 +1003,10 @@ export class Neck {
     const d = img.data;
     // a wrong answer drains the neck: colour and light go out of it for a moment (the red stays)
     const wa = this.pluck ? t - this.pluck.t : 9;
-    const gloom = this.mood === 'wrong' && wa < 1 ? (wa < 0.12 ? wa / 0.12 : Math.max(0, 1 - (wa - 0.45) / 0.55)) : 0;
+    const swell = wa < 1 ? (wa < 0.12 ? wa / 0.12 : Math.max(0, 1 - (wa - 0.45) / 0.55)) : 0;
+    const gloom = this.mood === 'wrong' ? swell : 0;
+    // and a right one (the mirror) does the opposite: the neck lights up, colour and light pour in
+    const glow = this.mood === 'right' && RIGHT_FX === 'mirror' ? swell : 0;
     // a right answer (the trip) sends rainbow ripples out through the wood from the spot: bands of
     // colour rolling outward, pixels flickering in them, all fading as it goes
     const sp = this.mood === 'right' && RIGHT_FX === 'trip' && wa < 0.85 && this.spot && cam.m[2] > 0.05 ? this.spotAt(cam, this.spot.string, this.spot.fret) : null;
@@ -996,6 +1020,11 @@ export class Neck {
       if (gloom && !(r > 100 && r > g * 1.8)) {
         const l = (r + g + b) / 3, m = 1 - 0.4 * gloom, s = 0.75 * gloom;
         r = (r + (l - r) * s) * m; g = (g + (l - g) * s) * m; b = (b + (l - b) * s) * m;
+      }
+      if (glow) {
+        const l = (r + g + b) / 3, m = 1 + 0.3 * glow, s = 0.45 * glow;
+        r = (r + (r - l) * s) * m; g = (g + (g - l) * s) * m * (1 + 0.06 * glow); b = (b + (b - l) * s) * m;
+        r = Math.max(0, r); g = Math.max(0, g); b = Math.max(0, b);
       }
       if (sp) {
         const dx = (p % this.cols) - sp.x, dy = Math.floor(p / this.cols) - sp.y, dist = Math.sqrt(dx * dx + dy * dy);
