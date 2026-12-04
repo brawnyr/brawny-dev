@@ -111,11 +111,14 @@ export function startNotes(root) {
   }
   keys.forEach(paintKey);
 
-  // options: the frets asked (0-12 or the whole neck) and the sound
+  // options: the frets asked (up to the 12th or the whole neck) and the sound.
+  // The open strings and the 12th fret are never asked: those are known already.
+  const SKIP = new Set([0, 12]);
   const rangeBtn = $('.range'), soundBtn = $('.sound');
   const paintOpts = () => {
-    paint(rangeBtn.firstChild, [shapeOf(`0-${store.range}`)], 3, BONE);
-    rangeBtn.setAttribute('aria-label', `Frets 0 to ${store.range}`);
+    const top = store.range === 12 ? 11 : store.range;
+    paint(rangeBtn.firstChild, [shapeOf(`1-${top}`)], 3, BONE);
+    rangeBtn.setAttribute('aria-label', `Frets 1 to ${top}, not the open strings or the 12th`);
     paint(soundBtn.firstChild, [store.sound ? SPEAKER_ON : SPEAKER_OFF], 3, store.sound ? BONE : DIM);
     soundBtn.setAttribute('aria-label', store.sound ? 'Sound on' : 'Sound off');
   };
@@ -129,8 +132,8 @@ export function startNotes(root) {
   function pick() {
     const all = [];
     let total = 0;
-    for (let s = 0; s < 6; s++) for (let f = 0; f <= store.range; f++) {
-      if (id(s, f) === last) continue;
+    for (let s = 0; s < 6; s++) for (let f = 1; f <= store.range; f++) {
+      if (SKIP.has(f) || id(s, f) === last) continue;
       const w = store.w[id(s, f)] ?? 1;
       all.push([s, f, w]); total += w;
     }
