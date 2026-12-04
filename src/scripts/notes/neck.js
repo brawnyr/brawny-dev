@@ -7,9 +7,10 @@
 // knobs (volume, tone, tone), a 5-way blade, a chrome 2-point bridge, a football jack, a rosewood
 // board with pearl blocks on a maple neck (skunk stripe down the back), six tuners in a row.
 //
-// Drawn on a coarse grid and blown up into square pixels with a gap, like the rest of the site's
-// pixels. Its own renderer, made for this page only: it shares nothing with pixeltext.js / the jungle
-// except the ticker (read-only) and the bitmap font.
+// Drawn on a coarse grid and blown up into square pixels. No gap between them: on a solid neck a gap
+// reads as a black mesh, and it only showed on high-density (phone) screens anyway. The labels and
+// fret numbers keep the site's gapped pixels. Its own renderer, made for this page only: it shares
+// nothing with pixeltext.js / the jungle except the ticker (read-only) and the bitmap font.
 
 import { glyph } from '../pixelfont.js';
 import { reduceMotion } from '../ticker.js';
@@ -585,8 +586,6 @@ export class Neck {
     this.canvas.style.width = `${this.canvas.width / dpr}px`;
     this.canvas.style.height = `${this.canvas.height / dpr}px`;
     this.cssW = r.width; this.cssH = r.height;
-    this.gap = this.cellDev >= 3 ? 1 : 0;
-    this.grid = null;
     // a lens about like your eye's; then how far back to stand so the whole guitar fits across
     this.f = Math.max(this.cols, this.rows) * 0.95;
     const halfW = Math.atan(this.cols / 2 / this.f), halfH = Math.atan(this.rows / 2 / this.f);
@@ -1052,20 +1051,6 @@ export class Neck {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.lo, 0, 0, this.cols * this.cellDev, this.rows * this.cellDev);
-    if (this.gap) {
-      if (!this.grid) {
-        const g = document.createElement('canvas');
-        g.width = g.height = this.cellDev;
-        const gx = g.getContext('2d');
-        gx.fillRect(this.cellDev - this.gap, 0, this.gap, this.cellDev);
-        gx.fillRect(0, this.cellDev - this.gap, this.cellDev, this.gap);
-        this.grid = ctx.createPattern(g, 'repeat');
-      }
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.fillStyle = this.grid;
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-      ctx.globalCompositeOperation = 'source-over';
-    }
 
     if (cam.m[2] > 0.05) this.drawNumbers(ctx, cam);
     // the label above the spot: chunky letters that pop out of the dot (only while you can see the board)
