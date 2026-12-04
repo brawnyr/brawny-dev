@@ -606,7 +606,7 @@ export class Neck {
   // wheel to zoom, double-tap to go back to the chair. `onchange` hears where you ended up.
   controls(el, onchange) {
     const ptrs = new Map(), T = this.viewTo;
-    let two = null, lastTap = 0, moved = false, panning = false;
+    let two = null, lastTap = 0, moved = false, panning = false, wasTwo = false, travel = 0;
     const clamp = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
     const done = () => onchange && onchange(structuredClone(T));
     const pan = (dx, dy) => { // screen px → slide the guitar under your finger
@@ -618,9 +618,10 @@ export class Neck {
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId);
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      moved = false;
+      if (ptrs.size === 1) { moved = false; wasTwo = false; travel = 0; }
       panning = e.button === 2 || e.shiftKey;
       if (ptrs.size === 2) {
+        wasTwo = true;
         const [a, b] = [...ptrs.values()];
         two = { d: Math.hypot(a.x - b.x, a.y - b.y), z: T.zoom, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
       }
@@ -630,10 +631,20 @@ export class Neck {
       if (!p) return;
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
-      if (Math.abs(dx) + Math.abs(dy) > 1) moved = true;
+      // a finger wobbles a few px on a tap; only call it a drag once it has really gone somewhere
+      travel += Math.abs(dx) + Math.abs(dy);
+      if (travel > (e.pointerType === 'mouse' ? 2 : 8)) moved = true;
       if (ptrs.size === 1) {
+        // after a pinch, the finger left down doesn't start turning it: lift it first
+        if (wasTwo) return;
         if (panning) pan(dx, dy);
-        else { T.az -= dx * 0.008; T.el = clamp(T.el + dy * 0.008, EL); }
+        else {
+          // on a phone the picture is rolled (neck up the screen), so turn the finger's move back
+          // into the unrolled screen first: the guitar then follows your finger the way it does on PC
+          const c = Math.cos(this.roll), s = Math.sin(this.roll);
+          const rx = dx * c + dy * s, ry = dy * c - dx * s;
+          T.az -= rx * 0.008; T.el = clamp(T.el + ry * 0.008, EL);
+        }
       } else if (ptrs.size === 2 && two) {
         const [a, b] = [...ptrs.values()];
         T.zoom = clamp(two.z * (two.d / Math.max(10, Math.hypot(a.x - b.x, a.y - b.y))), ZOOM);
