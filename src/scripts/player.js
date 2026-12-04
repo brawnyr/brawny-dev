@@ -52,7 +52,7 @@ export function startPlayer(root) {
       if (item && item !== cur) select(item, false);
     },
   });
-  list.setItems(items.slice().reverse().map((t) => ({ title: t.title })));
+  list.setItems(items.slice().reverse().map((t) => ({ title: t.title, added: when(t.added) })));
 
   // pixel buttons: the play button is a ring of pixels around a triangle that
   // re-forms into pause bars; prev / next are small pixel glyphs
@@ -154,7 +154,7 @@ export function startPlayer(root) {
     stopAll();
     cur = item;
     list.setCurrent(toList(item));
-    // the date isn't shown any more; screen readers still hear it
+    // the date shows under the name in the list; screen readers hear it here too
     const added = when(item.added);
     titleSr.textContent = added ? `${item.title}, added ${added}` : item.title;
     if (hasMS) {

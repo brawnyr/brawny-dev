@@ -10,7 +10,8 @@ import { textShape } from './pixelfont.js';
 
 const ROW = 56; // px per row: an easy target for a thumb
 const BUFFER = 6; // rows kept drawn above and below the visible ones
-const TITLE = 3; // pixel cell size for the names
+const TITLE = 3; // pixel cell size for the names (and the selected loop's date)
+const DATE_GAP = 5; // px between the selected name and its date
 const EDGE = 40; // px of fade at the top and bottom (rows can scroll out of it)
 
 // the same palettes as the kinetic pixels: the loop you're on burns, the rest are ice
@@ -85,7 +86,7 @@ export class LoopList {
   }
 
   setItems(items) {
-    this.items = items; // [{ title }], newest first
+    this.items = items; // [{ title, added }], newest first; added is already worded ("dec 4 6:19am")
     this.render(true);
   }
 
@@ -130,7 +131,7 @@ export class LoopList {
         this.rows.set(i, row);
         this.space.appendChild(row);
       }
-      const key = `${i}|${i === this.current}|${i === this.active}|${width}|${this.top}|${this.items[i].title}`;
+      const key = `${i}|${i === this.current}|${i === this.active}|${width}|${this.top}|${this.items[i].title}|${this.items[i].added}`;
       if (force || row._key !== key) this.drawRow(row, i, width, key);
     }
     this.placeThumb();
@@ -153,7 +154,7 @@ export class LoopList {
     row.classList.toggle('current', cur);
     row.classList.toggle('active', i === this.active);
     row.setAttribute('aria-selected', String(cur));
-    row.setAttribute('aria-label', item.title);
+    row.setAttribute('aria-label', item.added ? `${item.title}, added ${item.added}` : item.title);
 
     const cv = row.firstChild, dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = width, h = ROW;
@@ -165,16 +166,21 @@ export class LoopList {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
 
-    // the name, centred; the loop you're on burns, with a small fire mark beside it
+    // the name, centred; the loop you're on burns, with a small fire mark beside it,
+    // and the day it went up shows under it, dimmer
+    const date = cur && item.added ? fits(item.added, TITLE, w - 60) : '';
     const text = fits(item.title, TITLE, w - 60), tw = textW(text, TITLE);
-    const x = Math.round((w - tw) / 2), y = Math.round((h - 7 * TITLE) / 2);
+    const x = Math.round((w - tw) / 2);
+    const y = Math.round((h - 7 * TITLE - (date ? DATE_GAP + 7 * TITLE : 0)) / 2);
     drawText(g, text, x, y, TITLE, cur ? FIRE : ICE, cur ? 1 : 0.85, i * 13);
+    if (date) drawText(g, date, Math.round((w - textW(date, TITLE)) / 2), y + 7 * TITLE + DATE_GAP, TITLE, FIRE, 0.5, i * 13 + 7);
     if (cur) {
+      const my0 = y + (7 * TITLE) / 2 - 4;
       for (let my = 0; my < 3; my++) for (let mx = 0; mx < 3; mx++) {
         if ((mx === 0 || mx === 2) && (my === 0 || my === 2)) continue;
         const c = MARK[(hash(mx, my + i) * MARK.length) | 0];
         g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-        g.fillRect(x - 18 + mx * 3, h / 2 - 4 + my * 3, 2, 2);
+        g.fillRect(x - 18 + mx * 3, my0 + my * 3, 2, 2);
       }
     }
   }
