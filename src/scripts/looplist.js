@@ -7,7 +7,7 @@
 // From the keyboard (once it has focus): up / down, page up / down, home / end, enter to select.
 
 import { textShape } from './pixelfont.js';
-import { subscribe, reduceMotion } from './ticker.js';
+import { PixelText } from './pixeltext.js';
 
 const ROW = 56; // px per row: an easy target for a thumb
 const BUFFER = 6; // rows kept drawn above and below the visible ones
@@ -28,24 +28,15 @@ const hash = (x, y) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
-// draw text in the bitmap pixel font. With t (the loop you're on, while it plays) it moves the way the kinetic
-// pixels do when they're hot: each pixel wanders a little around its spot, flickers, and now and then an ember hops up
-function drawText(g, text, x, y, cell, palette, alpha, seed, t = null) {
+// draw text in the bitmap pixel font
+function drawText(g, text, x, y, cell, palette, alpha, seed) {
   const { pts } = textShape(text);
   const size = cell >= 3 ? cell - 1 : cell - 0.5;
-  const wander = cell * 0.3;
+  g.globalAlpha = alpha;
   for (const [px, py] of pts) {
     const c = palette[(hash(px + seed, py) * palette.length) | 0];
-    let dx = 0, dy = 0, a = alpha;
-    if (t != null) {
-      const ph = hash(px + seed, py + 77) * Math.PI * 2;
-      dx = Math.sin(t * (0.8 + ph * 0.12) * 1.5 + ph * 3) * wander;
-      dy = Math.cos(t * (0.7 + ph * 0.1) * 1.5 + ph * 5) * wander - Math.sin(t * 1.3 + ph * 7) ** 60 * cell * 2;
-      a *= 0.8 + 0.2 * Math.sin(t * 16 + ph);
-    }
-    g.globalAlpha = a;
     g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-    g.fillRect(Math.round(x + px * cell + dx), Math.round(y + py * cell + dy), size, size);
+    g.fillRect(x + px * cell, y + py * cell, size, size);
   }
   g.globalAlpha = 1;
 }
@@ -66,8 +57,8 @@ export class LoopList {
     this.top = EDGE; // where row 0 sits inside the scroller
     this.rows = new Map(); // list index → row element, only for rows near the screen
     this.spare = [];
-    this.playing = false; // the loop you're on is playing: its name moves (still while it's only selected)
-    subscribe(this);
+    this.playing = false; // the loop you're on is playing: its name moves (still fire while it's only selected)
+    this.live = null; // while it plays, its name as kinetic pixels: { row, i, host, pix }
 
     const el = (tag, cls, parent) => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
     this.scroll = el('div', 'loops-scroll', root);
@@ -114,15 +105,38 @@ export class LoopList {
   setPlaying(on) {
     if (on === this.playing) return;
     this.playing = on;
-    this.render(true); // stopped: the name settles back into its still fire
+    this.render(true);
   }
 
-  // while the loop you're on plays, its row is redrawn every frame so its pixels move
-  frame(dt, t) {
-    this.idle = !this.playing || reduceMotion;
-    if (this.idle) return;
-    const row = this.rows.get(this.current);
-    if (row) this.paintRow(row, this.current, t);
+  // where a row's name sits (centred) and what fits of it
+  nameAt(i, w) {
+    const text = fits(this.items[i].title, TITLE, w - 60), tw = textW(text, TITLE);
+    return { text, x: Math.round((w - tw) / 2), y: Math.round((ROW - 7 * TITLE) / 2) };
+  }
+
+  // while the loop you're on plays, its name is kinetic pixels that dance exactly like "uploaded ..." under the
+  // scrubber (the same engine, settings and heat); paused, it goes back to the still fire drawn on the row
+  syncLive() {
+    const row = this.playing ? this.rows.get(this.current) : null;
+    const l = this.live;
+    if (l && l.row === row && l.i === this.current) return;
+    if (l) {
+      l.pix.destroy();
+      l.host.remove();
+      this.live = null;
+      if (l.row.isConnected && this.rows.get(l.i) === l.row) this.paintRow(l.row, l.i);
+    }
+    if (!row) return;
+    const { text, x, y } = this.nameAt(this.current, row._w);
+    const host = document.createElement('span');
+    Object.assign(host.style, { position: 'absolute', left: `${x}px`, top: `${y}px`, pointerEvents: 'none' });
+    row.appendChild(host);
+    const pix = new PixelText(host, { cell: TITLE, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
+    pix.heat = 0.5;
+    pix.warm = 1; // it was already burning: no ice sweep
+    pix.setText(text).then(() => pix.parts.forEach((p) => { p.x = p.hx; p.y = p.hy; })); // formed where it was
+    this.live = { row, i: this.current, host, pix };
+    this.paintRow(row, this.current);
   }
 
   centre(i) {
@@ -156,9 +170,10 @@ export class LoopList {
         this.rows.set(i, row);
         this.space.appendChild(row);
       }
-      const key = `${i}|${i === this.current}|${i === this.active}|${width}|${this.top}|${this.items[i].title}`;
+      const key = `${i}|${i === this.current}|${i === this.active}|${width}|${this.top}|${this.items[i].title}|${this.playing}`;
       if (force || row._key !== key) this.drawRow(row, i, width, key);
     }
+    this.syncLive();
     this.placeThumb();
   }
 
@@ -187,30 +202,29 @@ export class LoopList {
     cv.style.width = `${width}px`;
     cv.style.height = `${ROW}px`;
     row._w = width;
-    this.paintRow(row, i, this.playing && cur && !reduceMotion ? performance.now() / 1000 : null);
+    this.paintRow(row, i);
   }
 
-  paintRow(row, i, t = null) {
-    const item = this.items[i], cur = i === this.current;
+  paintRow(row, i) {
+    const cur = i === this.current;
     const cv = row.firstChild, dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = row._w, h = ROW;
     const g = cv.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
 
-    // the name, centred; the loop you're on burns, with a small fire mark beside it
-    const text = fits(item.title, TITLE, w - 60), tw = textW(text, TITLE);
-    const x = Math.round((w - tw) / 2), y = Math.round((h - 7 * TITLE) / 2);
-    drawText(g, text, x, y, TITLE, cur ? FIRE : ICE, cur ? 1 : 0.85, i * 13, cur ? t : null);
+    // the name, centred; the loop you're on burns, with a small fire mark beside it (while it plays the name is
+    // the kinetic pixels on top instead, see syncLive)
+    const { text, x } = this.nameAt(i, w), y = Math.round((h - 7 * TITLE) / 2);
+    const live = this.live && this.live.row === row && this.live.i === i;
+    if (!live) drawText(g, text, x, y, TITLE, cur ? FIRE : ICE, cur ? 1 : 0.85, i * 13);
     if (cur) {
       for (let my = 0; my < 3; my++) for (let mx = 0; mx < 3; mx++) {
         if ((mx === 0 || mx === 2) && (my === 0 || my === 2)) continue;
         const c = MARK[(hash(mx, my + i) * MARK.length) | 0];
-        g.globalAlpha = t == null ? 1 : 0.75 + 0.25 * Math.sin(t * 11 + mx * 1.7 + my * 2.3);
         g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
         g.fillRect(x - 18 + mx * 3, h / 2 - 4 + my * 3, 2, 2);
       }
-      g.globalAlpha = 1;
     }
   }
 
