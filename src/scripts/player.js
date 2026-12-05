@@ -150,7 +150,6 @@ export function startPlayer(root) {
     btnPlay.setAttribute('aria-label', on ? 'Pause' : 'Play');
     if (hasMS) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
     blood.setPlaying(on);
-    list.setPlaying(on && isLoop());
     showPlayIcon(on);
     playPix.heat = on ? 0.6 : 0;
     prevPix.heat = nextPix.heat = timePix.heat = upPix.heat = on ? 0.5 : 0;
