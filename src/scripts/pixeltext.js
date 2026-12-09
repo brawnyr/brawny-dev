@@ -230,6 +230,7 @@ export class PixelText {
         used[best] = 1;
         old[best].hx = hx;
         old[best].hy = hy;
+        old[best].arriving = true;
         next[n] = old[best];
       } else next[n] = this.spawn(hx, hy);
     });
@@ -261,6 +262,7 @@ export class PixelText {
         used[best] = 1;
         old[best].hx = hx;
         old[best].hy = hy;
+        old[best].arriving = true;
         next.push(old[best]);
       } else {
         next.push(this.spawn(hx, hy));
@@ -311,6 +313,7 @@ export class PixelText {
       fire: (Math.random() * FIRE.length) | 0,
       ice: (Math.random() * ICE.length) | 0,
       frost: Math.random() < FROST_SHARE,
+      arriving: true, // flying to a new spot in a changed shape: it burns as hot as it will there
       ph: Math.random() * Math.PI * 2,
     };
   }
@@ -363,6 +366,7 @@ export class PixelText {
         if (Math.random() < emberRate * dt) {
           p.vy -= (30 + Math.random() * 70 * (0.4 + heat)) * kick;
           p.vx += (Math.random() - 0.5) * 30 * kick;
+          p.arriving = false;
         }
         if (p.drip <= 0 && Math.random() < dripRate * dt) p.drip = 0.9 + Math.random() * 1.2;
         const mx = p.x - this.mouse.x, my = p.y - this.mouse.y, d2 = mx * mx + my * my;
@@ -370,6 +374,7 @@ export class PixelText {
           const d = Math.sqrt(d2) || 1, f = (1 - d / R) * 2200 * kick * dt;
           p.vx += (mx / d) * f;
           p.vy += (my / d) * f;
+          p.arriving = false;
         }
         if (p.drip > 0) {
           // bleeding: slide down slowly, ignoring the spring until the drip ends
@@ -390,7 +395,10 @@ export class PixelText {
 
       const disp = Math.hypot(p.x - hx, p.y - hy);
       if (disp > 0.25 || p.drip > 0 || Math.abs(p.vx) + Math.abs(p.vy) > 2) busy = true;
-      let hot = Math.max(0, 1 - disp / cool);
+      // Pushed or flicked away it cools with the distance; flying into a changed shape (text that
+      // changes while it burns) it keeps the state at hand, so no blue pixels morph into burning text
+      if (p.arriving && disp < 0.25 && Math.abs(p.vx) + Math.abs(p.vy) < 2) p.arriving = false; // home
+      let hot = p.arriving ? 1 : Math.max(0, 1 - disp / cool);
       if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
       if (p.frost) hot *= 0.12;
       let col;
@@ -425,8 +433,7 @@ export class PixelText {
       let col;
       if (p.merge) {
         // same colour logic as the word it's joining
-        const disp = Math.hypot(p.x - p.hx, p.y - p.hy);
-        let hot = Math.max(0, 1 - disp / cool);
+        let hot = 1;
         if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
         col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
       } else col = ICE[p.ice];
