@@ -7,6 +7,7 @@
 // From the keyboard (once it has focus): up / down, page up / down, home / end, enter to select.
 
 import { textShape } from './pixelfont.js';
+import { subscribe, reduceMotion } from './ticker.js';
 
 const ROW = 56; // px per row: an easy target for a thumb
 const BUFFER = 6; // rows kept drawn above and below the visible ones
@@ -27,13 +28,18 @@ const hash = (x, y) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
-// draw text in the bitmap pixel font
-function drawText(g, text, x, y, cell, palette, alpha, seed) {
+// draw text in the bitmap pixel font. Given a time, each pixel glints on its own clock the way the kinetic pixels
+// do: ice glints slowly, fire (the loop you're on) flickers
+function drawText(g, text, x, y, cell, palette, alpha, seed, t = null, hot = false) {
   const { pts } = textShape(text);
   const size = cell >= 3 ? cell - 1 : cell - 0.5;
   g.globalAlpha = alpha;
   for (const [px, py] of pts) {
     const c = palette[(hash(px + seed, py) * palette.length) | 0];
+    if (t !== null) {
+      const ph = hash(px + seed, py + 7) * 2 * Math.PI;
+      g.globalAlpha = alpha * (hot ? 0.8 + 0.2 * Math.sin(t * 6 + ph) : 0.88 + 0.12 * Math.sin(t * 1.7 + ph));
+    }
     g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
     g.fillRect(x + px * cell, y + py * cell, size, size);
   }
@@ -82,6 +88,23 @@ export class LoopList {
     let resized = 0;
     addEventListener('resize', () => { cancelAnimationFrame(resized); resized = requestAnimationFrame(() => this.render(true)); });
     this.wireRail();
+    // the names glint like every other pixel on the page: the rows on screen are redrawn 30 times a second
+    this.idle = true;
+    if (!reduceMotion) subscribe(this);
+  }
+
+  frame(dt, t) {
+    const st = this.scroll.scrollTop, h = this.scroll.clientHeight;
+    for (const [i, row] of this.rows) {
+      const y = this.top + i * ROW;
+      if (row._name && y + ROW > st && y < st + h) this.paintName(row, t);
+    }
+  }
+
+  paintName(row, t) {
+    const { text, x, y, cur, i, tw } = row._name, g = row.firstChild.getContext("2d");
+    g.clearRect(x - 1, y - 1, tw + 2, 7 * TITLE + 2);
+    drawText(g, text, x, y, TITLE, cur ? FIRE : ICE, cur ? 1 : 0.85, i * 13, t, cur);
   }
 
   setItems(items) {
@@ -168,7 +191,8 @@ export class LoopList {
     // the name, centred; the loop you're on burns, with a small fire mark beside it
     const text = fits(item.title, TITLE, w - 60), tw = textW(text, TITLE);
     const x = Math.round((w - tw) / 2), y = Math.round((h - 7 * TITLE) / 2);
-    drawText(g, text, x, y, TITLE, cur ? FIRE : ICE, cur ? 1 : 0.85, i * 13);
+    row._name = { text, x, y, cur, i, tw };
+    this.paintName(row, reduceMotion ? null : performance.now() / 1000);
     if (cur) {
       for (let my = 0; my < 3; my++) for (let mx = 0; mx < 3; mx++) {
         if ((mx === 0 || mx === 2) && (my === 0 || my === 2)) continue;
