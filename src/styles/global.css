@@ -213,3 +213,8 @@ body {
   border-radius: 2px;
 }
 .loops-bubble.show { opacity: 1; }
+/* phones: no rail, just swipe the list; it keeps its full width so the titles stay centred */
+@media (max-width: 560px) {
+  .loops.long .loops-rail { display: none; }
+  .loops.long .loops-scroll { right: 0; }
+}
