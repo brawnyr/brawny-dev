@@ -4,7 +4,7 @@
 // Drag / click to set, mouse wheel over it, or arrow up / down when focused.
 
 import { subscribe, reduceMotion, fit } from './ticker.js';
-import { theme, greenFor, mix3 } from './theme.js';
+import { theme, greenFor, mix3, blast } from './theme.js';
 
 const PX = 1.5;
 const STEPS = 10;
@@ -94,8 +94,10 @@ export class VolumeBar {
     g.clearRect(0, 0, w, h);
     this.shown += (this.value - this.shown) * (reduceMotion ? 1 : 1 - Math.exp(-dt / 0.06));
 
-    let col = mix3(ICE, FIRE, theme.heat);
-    if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
+    // ice / fire: each pixel flips as the play button's blast passes it
+    const tint = (k) => { const c = mix3(ICE, FIRE, k); return theme.green > 0.002 ? mix3(c, greenFor(c), theme.green) : c; };
+    const box = blast.p < 1 ? this.canvas.getBoundingClientRect() : null;
+    const settled = tint(blast.level);
     const cold = theme.green > 0.002 ? mix3(COLD, greenFor(COLD), theme.green) : COLD;
     const colW = 3, gap = 1; // in pixel cells
     const iw = w - PAD * 2, ih = h - PAD * 2; // the slider's own box inside the overhang
@@ -142,6 +144,7 @@ export class VolumeBar {
       else if (fill > 0) a = (0.2 + 0.65 * fill) + n * 0.2;
       else a = this.hover ? 0.22 : 0.13;
       const b = fill > 0 ? 1 + n * 0.25 : 0.7;
+      const col = box ? tint(blast.heatAt(box.left + hx, box.top + hy, hash(p.i * colW + p.cx, p.ry, 1))) : settled;
       let c = [col[0] * b, col[1] * b, col[2] * b];
       // knocked-away pixels cool toward ice, like the other pixels
       const disp = Math.abs(p.dx) + Math.abs(p.dy);
@@ -156,6 +159,6 @@ export class VolumeBar {
     // where they're heading -> the ticker slows it down (all that moves then is the 9-a-second shimmer)
     this.idle = Math.abs(this.value - this.shown) < 1e-4 && !this.kick.some((k) => k > 0)
       && this.mouse.x < -1e3 && !moving
-      && Math.abs(theme.heat - theme.heatTarget) < 0.005 && Math.abs(theme.green - theme.greenTarget) < 0.005;
+      && blast.p >= 1 && Math.abs(theme.green - theme.greenTarget) < 0.005;
   }
 }

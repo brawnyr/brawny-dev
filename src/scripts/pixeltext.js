@@ -12,7 +12,7 @@
 
 import { subscribe, unsubscribe, reduceMotion, fit } from './ticker.js';
 import { textShape } from './pixelfont.js';
-import { theme, greenFor, mix3 } from './theme.js';
+import { theme, greenFor, mix3, blast } from './theme.js';
 
 const FIRE = [[255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
 const ICE = [[120, 200, 255], [88, 168, 255], [176, 228, 255], [64, 140, 240]];
@@ -59,6 +59,10 @@ export const ICONS = {
 };
 
 export class PixelText {
+  // sweepAt (the player sets it): (shape, x, y, pixel, warm) -> 0..1, how far a frozen-at-idle shape's pixel at
+  // viewport x, y has caught fire, so it lights up as the play button's blast passes it. Unset: left to right.
+  static sweepAt = null;
+
   constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
     family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal', rainbow = false,
     bitmap = false, steady = false, dot = 0, ignite = 1, alive = 0 } = {}) {
@@ -344,6 +348,10 @@ export class PixelText {
     const ox = this.pad + this.widthPx / 2, oy = this.pad + (this.heightPx || 0) / 2;
     const breath = 1 + Math.sin(t * (1.5 + heat * 0.6)) * 0.03 * alive;
     const wander = c * 0.4 * alive * (1 + heat * 0.4), pace = 1 + heat * 0.5;
+    const sweepAt = sweep && PixelText.sweepAt, box = sweepAt && this.canvas.getBoundingClientRect();
+    const sweepW = (p) => sweepAt
+      ? sweepAt(this, box.left + p.hx, box.top + p.hy, p, warm)
+      : Math.max(0, Math.min(1, warm * 1.5 - ((p.hx - this.pad) / this.widthPx) * 0.5)); // 0 left → 1 right
 
     for (const p of this.parts) {
       let hx = p.hx, hy = p.hy;
@@ -383,11 +391,7 @@ export class PixelText {
       const disp = Math.hypot(p.x - hx, p.y - hy);
       if (disp > 0.25 || p.drip > 0 || Math.abs(p.vx) + Math.abs(p.vy) > 2) busy = true;
       let hot = Math.max(0, 1 - disp / cool);
-      if (sweep) {
-        const xn = (p.hx - this.pad) / this.widthPx; // 0 left → 1 right
-        const w = Math.max(0, Math.min(1, warm * 1.5 - xn * 0.5));
-        hot *= 0.05 + 0.95 * w;
-      }
+      if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
       if (p.frost) hot *= 0.12;
       let col;
       if (this.rainbow) {
@@ -423,7 +427,7 @@ export class PixelText {
         // same colour logic as the word it's joining
         const disp = Math.hypot(p.x - p.hx, p.y - p.hy);
         let hot = Math.max(0, 1 - disp / cool);
-        if (sweep) hot *= 0.05 + 0.95 * Math.max(0, Math.min(1, warm * 1.5 - ((p.hx - this.pad) / this.widthPx) * 0.5));
+        if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
         col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
       } else col = ICE[p.ice];
       if (this.rainbow) col = lerp3(WHITE, hue(((p.hx - this.pad) / this.widthPx) * 280 + t * 36), p.merge ? 0.8 : 0.3);
@@ -435,7 +439,7 @@ export class PixelText {
     g.globalAlpha = 1;
     // settled: every pixel home, nothing fading, warmth where it's heading -> the ticker slows it down
     // (a rainbow word's colours flow all the time, so it never rests)
-    this.idle = !this.rainbow && !busy && !this.dying.length && Math.abs(goal - this.warm) < 0.005
+    this.idle = !this.rainbow && !busy && !this.dying.length && Math.abs(goal - this.warm) < 0.005 && !(sweepAt && blast.p < 1)
       && Math.abs(theme.green - theme.greenTarget) < 0.005;
   }
 }

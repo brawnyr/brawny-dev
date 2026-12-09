@@ -11,6 +11,7 @@ import { BloodBar } from './bloodbar.js';
 import { VolumeBar } from './volumebar.js';
 import { LoopList } from './looplist.js';
 import { tap } from './haptic.js';
+import { blast } from './theme.js';
 
 const VOL_STORE = 'brawny.volume';
 const HEADROOM = 0.84; // ≈ -1.5 dB
@@ -81,6 +82,13 @@ export function startPlayer(root) {
   const playPix = new PixelText($('.play .icon'), { cell: 2, glyph: RING, pad: 18, repel: 0.5, embers: 0.5, idleWarm: 0, ignite: 0.25, alive: 1 });
   const prevPix = new PixelText($('.prev .icon'), { cell: 2, glyph: 13, pad: 16, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25, alive: 1 });
   const nextPix = new PixelText($('.next .icon'), { cell: 2, glyph: 13, pad: 16, repel: 0.6, embers: 0.4, idleWarm: 0, ignite: 0.25, alive: 1 });
+  // they catch fire (and freeze) as the play button's blast passes them, like the jungle
+  [playPix, prevPix, nextPix, timePix, upPix].forEach((p) => blast.shapes.add(p));
+  PixelText.sweepAt = (s, x, y, p, warm) => {
+    if (blast.p >= 1) return warm;
+    const from = s._from ?? warm, goal = s.heat > 0 ? 1 : s.idleWarm;
+    return from + (goal - from) * blast.flip(x, y, p.ph / (2 * Math.PI));
+  };
   const showPlayIcon = (on) =>
     on ? playPix.setShape('pause', inRing(ICONS.pause()), RING, RING)
        : playPix.setShape('play', inRing(ICONS.play(), 1), RING, RING);

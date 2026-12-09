@@ -6,7 +6,7 @@
 // playhead first, while a fresh empty strip starts filling underneath.
 
 import { subscribe, reduceMotion, fit } from './ticker.js';
-import { theme, greenFor, mix3 } from './theme.js';
+import { theme, greenFor, mix3, blast } from './theme.js';
 
 const CELL = 3, DOT = 2, ROWS = 3, TOP = 33; // grid pitch, dot size, rows, top (the canvas starts 30px above the bar)
 const SPARK = [255, 190, 120], EMBER = [235, 80, 30], ASH = [70, 30, 24];
@@ -31,7 +31,6 @@ export class BloodBar {
     this.target = 0;
     this.level = 0;
     this.playing = false;
-    this.warm = 0;
     this.parts = [];
     this.cols = 0;
     this.burning = [];
@@ -85,11 +84,13 @@ export class BloodBar {
       const tau = this.scrub ? 0.025 : 0.05 + big * (diff < 0 ? 0.28 : 0.2);
       this.level += diff * (1 - Math.exp(-dt / tau));
     }
-    this.warm += ((this.playing ? 1 : 0) - this.warm) * (1 - Math.exp(-dt / (this.playing ? 0.45 : 0.8)));
-    const wm = reduceMotion ? (this.playing ? 1 : 0) : this.warm;
-    const pal = (f, i) => { const c = mix(i, f, wm); return theme.green > 0.002 ? mix3(c, greenFor(c), theme.green) : c; };
+    // frozen blood <-> fire: each dot flips as the play button's blast passes it
+    const wm = blast.level;
+    const pal = (f, i, k = wm) => { const c = mix(i, f, k); return theme.green > 0.002 ? mix3(c, greenFor(c), theme.green) : c; };
+    const ROW_F = [BRIGHT, MID, DEEP], ROW_I = [I_BRIGHT, I_MID, I_DEEP];
     const rowCol = [pal(BRIGHT, I_BRIGHT), pal(MID, I_MID), pal(DEEP, I_DEEP)];
     const hotC = pal(HOT, I_HOT);
+    const box = blast.p < 1 ? this.canvas.getBoundingClientRect() : null;
     const dim = theme.green > 0.002 ? mix3(DIM, greenFor(DIM), theme.green) : DIM;
 
     const front = clamp01(this.level) * this.cols; // in columns (fractional)
@@ -138,8 +139,9 @@ export class BloodBar {
       const n = hash(p.cx, p.ry, frame9) - 0.5; // shimmer
       let col, a;
       if (lit > 0) {
-        col = rowCol[p.ry];
-        if (frontNow - p.cx < 1.5) col = mix(col, hotC, 0.55); // the playhead burns
+        const hk = box ? blast.heatAt(box.left + p.hx, box.top + p.hy, hash(p.cx, p.ry, 1)) : wm;
+        col = box ? pal(ROW_F[p.ry], ROW_I[p.ry], hk) : rowCol[p.ry];
+        if (frontNow - p.cx < 1.5) col = mix(col, box ? pal(HOT, I_HOT, hk) : hotC, 0.55); // the playhead burns
         col = [col[0] * (1 + n * 0.25), col[1] * (1 + n * 0.3), col[2] * (1 + n * 0.3)];
         a = (0.55 + 0.45 * lit) * (this.playing ? 0.85 + 0.15 * Math.sin(t * 9 + p.ph) : 1);
       } else {
@@ -182,6 +184,6 @@ export class BloodBar {
     // settled: stopped, every dot home, nothing burning, the level and colours where they're
     // heading -> the ticker slows it down (all that moves then is the 9-a-second shimmer)
     this.idle = !this.playing && !this.scrub && this.mouse.x < -1e3 && !moving && !this.burning.length
-      && Math.abs(this.target - this.level) < 1e-4 && this.warm < 0.005 && Math.abs(theme.green - theme.greenTarget) < 0.005;
+      && Math.abs(this.target - this.level) < 1e-4 && blast.p >= 1 && Math.abs(theme.green - theme.greenTarget) < 0.005;
   }
 }
