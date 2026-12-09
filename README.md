@@ -1,6 +1,6 @@
 # brawny.dev
 
-Brawny's personal library: music first, then imagery, video, and lab experiments.
+Brawny's loops, plus a guitar note trainer at /guitar.
 Built with [Astro](https://astro.build); static output, deploys to Vercel with zero config.
 
 ## Run it
@@ -11,10 +11,10 @@ npm run dev      # http://localhost:4321
 npm run build    # outputs to dist/
 ```
 
-## Add music
+## Add a loop
 
-1. Put audio files (mp3/m4a) and square cover art in `public/music/`.
-2. List them in `src/data/tracks.ts`.
+Print it on the MAKEBETTERMACHINE (in music-tools). Each print goes up here by itself: the WAV is
+copied to `public/music/`, listed in `src/data/tracks.ts`, committed, pushed, and Vercel deploys it.
 
 The player bar plays the whole library front to back, loops, remembers where you left off,
 and exposes play/pause/next/previous/seek plus title + cover art to lock screens, Bluetooth,
@@ -29,7 +29,9 @@ and car displays via the Media Session API.
 - `src/scripts/player.js`: the music player
 - `src/styles/global.css`: palette and layout
 - `src/pages/index.astro`: the home page
-- `src/pages/guitar.astro` + `src/scripts/notes/`: **brawny.dev/guitar** (type it in; /notes redirects there). What's this note? A solid 3D pixel guitar neck: rosewood board with pearl block inlays and frets on a round-backed maple neck with a skunk stripe, strings over it, tipped back the way it sits in your lap. On a phone held upright it runs up the screen. Drag to turn it any way, two fingers (or right / shift drag) to slide it, pinch or scroll to zoom, double-tap to go back; the view is remembered. A spot lights up on a string and you tap its note; each spot is picked at random (never the open strings or the 12th fret, never the same spot twice in a row). Its own renderer, `neck.js`: it doesn't touch pixeltext.js or the jungle. (A full model of the body and headstock, built from a Fender CAD drawing's measurements, is still defined in `neck.js` but not drawn.)
+- `src/pages/guitar.astro` + `src/scripts/notes/`: **brawny.dev/guitar** (/notes redirects there). A 3D pixel
+  guitar neck: a spot lights up on a string and you tap its note. Drag to turn it, two fingers (or right / shift
+  drag) to slide, pinch or scroll to zoom, double-tap to reset. `neck.js` is its own renderer, apart from the jungle.
 
 ## Deploy (Vercel + brawny.dev)
 
