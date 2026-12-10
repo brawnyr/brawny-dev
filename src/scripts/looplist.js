@@ -6,18 +6,26 @@
 // - a short list sits centred; the top and bottom edges fade into the jungle
 // From the keyboard (once it has focus): up / down, page up / down, home / end, enter to select.
 
+// The list burns with the rest of the page: idle it's ice, the other loops greyed out and dim and
+// the loop you're on bright; play and the blast sets the whole list alight as it passes, the loop
+// you're on burning bright, the others greyed out but still burning; pause and it crinkles back.
+
 import { textShape } from './pixelfont.js';
 import { subscribe, reduceMotion } from './ticker.js';
+import { theme, blast, mix3, greenFor } from './theme.js';
 
 const ROW = 56; // px per row: an easy target for a thumb
 const BUFFER = 6; // rows kept drawn above and below the visible ones
 const TITLE = 3; // pixel cell size for the names
 const EDGE = 40; // px of fade at the top and bottom (rows can scroll out of it)
 
-// the same palettes as the kinetic pixels: the loop you're on burns, the rest are ice
+// the same palettes as the kinetic pixels: ice idle, fire while playing
 const FIRE = [[255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
 const ICE = [[120, 200, 255], [88, 168, 255], [176, 228, 255], [64, 140, 240]];
 const MARK = [[255, 200, 87], [255, 154, 60], [255, 106, 43]];
+const MARK_ICE = [[176, 228, 255], [120, 200, 255], [88, 168, 255]];
+// the loops you're not on: this much of the colour goes grey, and this bright they sit
+const GREY = 0.55, DIM = 0.55;
 // the rail's thumb: a pill of fire pixels, hotter at the top
 const THUMB_CELL = 3, THUMB_COLS = 5, THUMB_ROWS = 15;
 const THUMB = [[176, 16, 26], [255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
@@ -28,20 +36,37 @@ const hash = (x, y) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
-// draw text in the bitmap pixel font. Given a time, each pixel glints on its own clock the way the kinetic pixels
-// do: ice glints slowly, fire (the loop you're on) flickers
-function drawText(g, text, x, y, cell, palette, alpha, seed, t = null, hot = false) {
+// a pixel's colour: ice → fire by how hot its spot is (0..1), greyed out unless it's the loop
+// you're on, and green on the videos screen like everything else
+function tint(ice, fire, k, bright) {
+  let c = mix3(ice, fire, k);
+  if (!bright) {
+    const l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+    c = mix3(c, [l, l, l], GREY);
+  }
+  if (theme.green > 0.002) c = mix3(c, greenFor(c), theme.green);
+  return `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+}
+
+// draw text in the bitmap pixel font. heatAt(px, py, h) says how hot each pixel's spot is (0 ice ..
+// 1 fire). Given a time, each pixel glints on its own clock the way the kinetic pixels do: ice
+// glints slowly, fire flickers
+function drawText(g, text, x, y, cell, bright, seed, heatAt, t = null) {
   const { pts } = textShape(text);
   const size = cell >= 3 ? cell - 1 : cell - 0.5;
+  const alpha = bright ? 1 : DIM;
   g.globalAlpha = alpha;
   for (const [px, py] of pts) {
-    const c = palette[(hash(px + seed, py) * palette.length) | 0];
+    const h = hash(px + seed, py), k = heatAt(px, py, h);
+    const ci = (h * ICE.length) | 0;
     if (t !== null) {
       const ph = hash(px + seed, py + 7) * 2 * Math.PI;
       // popping between steps like the pixel labels, instead of fading too gently to see
-      g.globalAlpha = alpha * (hot ? Math.round((0.8 + 0.2 * Math.sin(t * 6 + ph)) * 10) / 10 : 0.88 + 0.12 * Math.sin(t * 1.7 + ph) >= 0.94 ? 1 : 0.85);
+      const fire = Math.round((0.8 + 0.2 * Math.sin(t * 6 + ph)) * 10) / 10;
+      const ice = 0.88 + 0.12 * Math.sin(t * 1.7 + ph) >= 0.94 ? 1 : 0.85;
+      g.globalAlpha = alpha * (k > 0.5 ? fire : ice);
     }
-    g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+    g.fillStyle = tint(ICE[ci], FIRE[ci], k, bright);
     g.fillRect(x + px * cell, y + py * cell, size, size);
   }
   g.globalAlpha = 1;
@@ -92,9 +117,13 @@ export class LoopList {
     // the names glint like every other pixel on the page: the rows on screen are redrawn 30 times a second
     this.idle = true;
     if (!reduceMotion) subscribe(this);
+    // with no animation, play / pause still turns the list to fire / ice (after the blast has started)
+    else document.addEventListener('brawny:playing', () => requestAnimationFrame(() => this.render(true)));
   }
 
   frame(dt, t) {
+    // full speed while the blast goes through, so the fire sweeps over the list smoothly
+    this.idle = blast.p >= 1;
     const st = this.scroll.scrollTop, h = this.scroll.clientHeight;
     for (const [i, row] of this.rows) {
       const y = this.top + i * ROW;
@@ -102,10 +131,21 @@ export class LoopList {
     }
   }
 
+  // the name (and the mark beside the loop you're on), each pixel as hot as the blast has made its spot
   paintName(row, t) {
-    const { text, x, y, cur, i, tw } = row._name, g = row.firstChild.getContext("2d");
-    g.clearRect(x - 1, y - 1, tw + 2, 7 * TITLE + 2);
-    drawText(g, text, x, y, TITLE, cur ? FIRE : ICE, cur ? 1 : 0.85, i * 13, t, cur);
+    const { text, x, y, cur, i, tw } = row._name, cv = row.firstChild, g = cv.getContext('2d');
+    const box = blast.p < 1 ? cv.getBoundingClientRect() : null;
+    const at = (lx, ly, h) => (box ? blast.heatAt(box.left + lx, box.top + ly, h) : blast.to);
+    g.clearRect(x - 19, y - 1, tw + 20, 7 * TITLE + 2);
+    drawText(g, text, x, y, TITLE, cur, i * 13, (px, py, h) => at(x + px * TITLE, y + py * TITLE, h), t);
+    if (!cur) return;
+    const my0 = ROW / 2 - 4;
+    for (let my = 0; my < 3; my++) for (let mx = 0; mx < 3; mx++) {
+      if ((mx === 0 || mx === 2) && (my === 0 || my === 2)) continue;
+      const h = hash(mx, my + i), ci = (h * MARK.length) | 0;
+      g.fillStyle = tint(MARK_ICE[ci], MARK[ci], at(x - 18 + mx * 3, my0 + my * 3, h), true);
+      g.fillRect(x - 18 + mx * 3, my0 + my * 3, 2, 2);
+    }
   }
 
   setItems(items) {
@@ -189,19 +229,11 @@ export class LoopList {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
 
-    // the name, centred; the loop you're on burns, with a small fire mark beside it
+    // the name, centred; the loop you're on is bright, with a small mark beside it
     const text = fits(item.title, TITLE, w - 60), tw = textW(text, TITLE);
     const x = Math.round((w - tw) / 2), y = Math.round((h - 7 * TITLE) / 2);
     row._name = { text, x, y, cur, i, tw };
     this.paintName(row, reduceMotion ? null : performance.now() / 1000);
-    if (cur) {
-      for (let my = 0; my < 3; my++) for (let mx = 0; mx < 3; mx++) {
-        if ((mx === 0 || mx === 2) && (my === 0 || my === 2)) continue;
-        const c = MARK[(hash(mx, my + i) * MARK.length) | 0];
-        g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-        g.fillRect(x - 18 + mx * 3, h / 2 - 4 + my * 3, 2, 2);
-      }
-    }
   }
 
   // ---- keyboard ----
@@ -305,15 +337,17 @@ export class LoopList {
     if (!item) return;
     const cell = 3, text = fits(item.title, cell, 240), pw = textW(text, cell) + 28, ph = 8 * cell + 20;
     const cv = this.bubble, dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (cv._text !== text) {
-      cv._text = text;
+    const look = `${text}|${i === this.current}|${blast.to}`;
+    if (cv._look !== look) {
+      cv._look = look;
       cv.width = Math.round(pw * dpr);
       cv.height = Math.round(ph * dpr);
       cv.style.width = `${pw}px`;
       cv.style.height = `${ph}px`;
       const g = cv.getContext('2d');
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawText(g, text, 14, 10, cell, i === this.current ? FIRE : ICE, 1, i * 13);
+      g.clearRect(0, 0, pw, ph);
+      drawText(g, text, 14, 10, cell, i === this.current, i * 13, () => blast.to);
     }
     const rr = this.root.getBoundingClientRect();
     cv.style.transform = `translateY(${Math.round(y - rr.top - ph / 2)}px)`;
