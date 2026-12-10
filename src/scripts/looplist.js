@@ -38,7 +38,8 @@ function drawText(g, text, x, y, cell, palette, alpha, seed, t = null, hot = fal
     const c = palette[(hash(px + seed, py) * palette.length) | 0];
     if (t !== null) {
       const ph = hash(px + seed, py + 7) * 2 * Math.PI;
-      g.globalAlpha = alpha * (hot ? 0.8 + 0.2 * Math.sin(t * 6 + ph) : 0.88 + 0.12 * Math.sin(t * 1.7 + ph));
+      // popping between steps like the pixel labels, instead of fading too gently to see
+      g.globalAlpha = alpha * (hot ? Math.round((0.8 + 0.2 * Math.sin(t * 6 + ph)) * 10) / 10 : 0.88 + 0.12 * Math.sin(t * 1.7 + ph) >= 0.94 ? 1 : 0.85);
     }
     g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
     g.fillRect(x + px * cell, y + py * cell, size, size);
