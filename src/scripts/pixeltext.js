@@ -7,8 +7,8 @@
 //
 // Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets) and
 // akintojim. Each project keeps its own copy on purpose, but fixes and
-// improvements go into all of them. Only this site's own options (steady, bitmap,
-// ignite) stay here alone.
+// improvements go into all of them. Only this site's own options (bitmap and
+// ignite) stay here alone; steady is in every copy.
 
 import { subscribe, unsubscribe, reduceMotion, fit } from './ticker.js';
 import { textShape } from './pixelfont.js';
