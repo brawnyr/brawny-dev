@@ -6,26 +6,18 @@
 // before springing back.
 //
 // Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets) and
-// e-pentatonic-fretboard (inlined). Each project keeps its own copy on purpose, but fixes and
-// improvements go into all of them. Only this site's own options (rainbow, steady, bitmap,
+// akintojim. Each project keeps its own copy on purpose, but fixes and
+// improvements go into all of them. Only this site's own options (steady, bitmap,
 // ignite) stay here alone.
 
 import { subscribe, unsubscribe, reduceMotion, fit } from './ticker.js';
 import { textShape } from './pixelfont.js';
-import { theme, greenFor, mix3, blast } from './theme.js';
+import { blast } from './theme.js';
 
 const FIRE = [[255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
 const ICE = [[120, 200, 255], [88, 168, 255], [176, 228, 255], [64, 140, 240]];
 const BLOOD = [176, 16, 30];
 const FROST_SHARE = 0.07; // a few pixels stay icy inside the fire
-
-// hue (0..360) → [r, g, b]; used by `rainbow` shapes
-const hue = (h, sat = 0.9, l = 0.64) => {
-  const k = (n) => (n + h / 30) % 12, a = sat * Math.min(l, 1 - l);
-  const f = (n) => 255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
-  return [f(0), f(8), f(4)];
-};
-const WHITE = [235, 240, 255];
 
 const rgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
 const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -64,7 +56,7 @@ export class PixelText {
   static sweepAt = null;
 
   constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
-    family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal', rainbow = false,
+    family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal',
     bitmap = false, steady = false, dot = 0, ignite = 1, alive = 0 } = {}) {
     // alive: the shape never fully rests. Each pixel wanders a little around its spot on its own
     // slow path and the whole shape breathes, a touch livelier while playing (the player buttons).
@@ -77,8 +69,6 @@ export class PixelText {
     // steady: when the text changes, pixels that stay lit stay put and only the characters that
     // change morph, like murk's readouts. For counters (the time): " / 0:30" never twitches.
     this.steady = steady;
-    // rainbow: neutral colours that ignore fire / ice / green (the loops / videos selector)
-    this.rainbow = rainbow;
     // bitmap: text drawn from the hand-made 5x7 pixel font (pixelfont.js), like the recorder and
     // the plugins, instead of sampled from a smooth font. Chunkier, and easier to read.
     this.bitmap = bitmap;
@@ -107,7 +97,6 @@ export class PixelText {
     this.em = cell * glyph; // overall scale of the shape in px
 
     host.classList.add('pix-host');
-    if (rainbow) host.classList.add('rainbow');
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'pix-canvas';
     // a canvas doesn't stretch to `inset` like a div (it keeps its 300x150 default),
@@ -402,14 +391,8 @@ export class PixelText {
       if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
       if (p.frost) hot *= 0.12;
       let col;
-      if (this.rainbow) {
-        // hue flows slowly across the word; knocked-away pixels go pale
-        col = lerp3(WHITE, hue(((p.hx - this.pad) / this.widthPx) * 280 + t * 36 + p.ice * 6), hot);
-      } else {
-        col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
-        if (p.drip > 0) col = lerp3(col, BLOOD, Math.min(1, disp / (em * 0.15)));
-        if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
-      }
+      col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
+      if (p.drip > 0) col = lerp3(col, BLOOD, Math.min(1, disp / (em * 0.15)));
       const flick = 0.8 + 0.2 * Math.sin(t * (6 + heat * 10) + p.ph);
       const shimmer = sweep ? 0.88 + 0.12 * Math.sin(t * 1.7 + p.ph) : 1; // frost glints
       // the glint pops between steps, like the recorder, murk and christ, instead of fading too gently to see
@@ -439,16 +422,12 @@ export class PixelText {
         if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
         col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
       } else col = ICE[p.ice];
-      if (this.rainbow) col = lerp3(WHITE, hue(((p.hx - this.pad) / this.widthPx) * 280 + t * 36), p.merge ? 0.8 : 0.3);
-      else if (theme.green > 0.002) col = mix3(col, greenFor(col), theme.green);
       g.globalAlpha = p.life * (p.merge ? 0.7 : 0.8);
       g.fillStyle = rgb(col);
       g.fillRect(snap(p.x), snap(p.y), size, size);
     }
     g.globalAlpha = 1;
     // settled: every pixel home, nothing fading, warmth where it's heading -> the ticker slows it down
-    // (a rainbow word's colours flow all the time, so it never rests)
-    this.idle = !this.rainbow && !busy && !this.dying.length && Math.abs(goal - this.warm) < 0.005 && !(sweepAt && blast.p < 1)
-      && Math.abs(theme.green - theme.greenTarget) < 0.005;
+    this.idle = !busy && !this.dying.length && Math.abs(goal - this.warm) < 0.005 && !(sweepAt && blast.p < 1);
   }
 }

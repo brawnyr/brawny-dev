@@ -4,7 +4,7 @@
 // Drag / click to set, mouse wheel over it, or arrow up / down when focused.
 
 import { subscribe, reduceMotion, fit } from './ticker.js';
-import { theme, greenFor, mix3, blast } from './theme.js';
+import { blast } from './theme.js';
 
 const PX = 1.5;
 const STEPS = 10;
@@ -95,10 +95,10 @@ export class VolumeBar {
     this.shown += (this.value - this.shown) * (reduceMotion ? 1 : 1 - Math.exp(-dt / 0.06));
 
     // ice / fire: each pixel flips as the play button's blast passes it
-    const tint = (k) => { const c = mix3(ICE, FIRE, k); return theme.green > 0.002 ? mix3(c, greenFor(c), theme.green) : c; };
+    const tint = (k) => mix(ICE, FIRE, k);
     const box = blast.p < 1 ? this.canvas.getBoundingClientRect() : null;
     const settled = tint(blast.level);
-    const cold = theme.green > 0.002 ? mix3(COLD, greenFor(COLD), theme.green) : COLD;
+    const cold = COLD;
     const colW = 3, gap = 1; // in pixel cells
     const iw = w - PAD * 2, ih = h - PAD * 2; // the slider's own box inside the overhang
     this.layout(Math.floor(ih / PX));
@@ -159,6 +159,6 @@ export class VolumeBar {
     // where they're heading -> the ticker slows it down (all that moves then is the 9-a-second shimmer)
     this.idle = Math.abs(this.value - this.shown) < 1e-4 && !this.kick.some((k) => k > 0)
       && this.mouse.x < -1e3 && !moving
-      && blast.p >= 1 && Math.abs(theme.green - theme.greenTarget) < 0.005;
+      && blast.p >= 1;
   }
 }

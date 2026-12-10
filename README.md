@@ -16,7 +16,7 @@ npm run build    # outputs to dist/
 Print it on the MAKEBETTERMACHINE (in music-tools). Each print goes up here by itself: the WAV is
 copied to `public/music/`, listed in `src/data/tracks.ts`, committed, pushed, and Vercel deploys it.
 
-The player bar plays the whole library front to back, loops, remembers where you left off,
+The player bar plays the whole library front to back, loops, remembers your volume,
 and exposes play/pause/next/previous/seek plus title + cover art to lock screens, Bluetooth,
 and car displays via the Media Session API.
 

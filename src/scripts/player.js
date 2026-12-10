@@ -149,6 +149,7 @@ export function startPlayer(root) {
   };
 
   let cur = items[0];
+  let playAsk = 0, loading = false; // the latest play press, and whether its loop is still loading
   const queue = () => items.filter((t) => t.kind === cur.kind);
   const isLoop = () => cur.kind === 'loop';
   const isPlaying = () => (isLoop() ? loopOn : !audio.paused);
@@ -210,9 +211,21 @@ export function startPlayer(root) {
   async function play() {
     if (!isLoop()) { audio.volume = 0; return fadeSong(true); }
     const item = cur;
+    // a loop can take a moment to download and decode: pressing pause (or picking another
+    // loop) meanwhile cancels this play, so it doesn't start up after you've stopped it
+    const ask = ++playAsk;
+    loading = true;
     const c = getCtx();
-    if (c.state === 'suspended') await c.resume();
-    const buf = await getBuffer(item);
+    let buf;
+    try {
+      if (c.state === 'suspended') await c.resume();
+      buf = await getBuffer(item);
+    } catch {
+      if (ask === playAsk) loading = false;
+      return;
+    }
+    if (ask !== playAsk) return; // cancelled while loading
+    loading = false;
     if (loopOn || cur !== item) return; // already started, or user moved on while loading
     // the waveform doesn't start at zero, so starting cold pops: fade in over 30 ms
     const now = c.currentTime;
@@ -239,6 +252,8 @@ export function startPlayer(root) {
 
   function pause() {
     if (!isLoop()) return fadeSong(false);
+    playAsk++; // a play still loading won't start
+    loading = false;
     if (!loopOn) return;
     const now = ctx.currentTime;
     loopOff = now - loopT0;
@@ -282,7 +297,8 @@ export function startPlayer(root) {
     if (!audio.paused) audio.volume = level();
   });
 
-  const toggle = () => (isPlaying() ? pause() : play());
+  // a press while a loop is still loading counts as pause, the same as once it's playing
+  const toggle = () => (isPlaying() || (isLoop() && loading) ? pause() : play());
   // prev / next: a loop just gets picked (press play to hear it); songs keep playing through
   const step = (d) => {
     const q = queue(), to = q[(q.indexOf(cur) + d + q.length) % q.length];

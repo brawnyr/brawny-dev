@@ -12,7 +12,7 @@
 
 import { textShape } from './pixelfont.js';
 import { subscribe, reduceMotion } from './ticker.js';
-import { theme, blast, mix3, greenFor } from './theme.js';
+import { blast, mix3 } from './theme.js';
 
 const ROW = 56; // px per row: an easy target for a thumb
 const BUFFER = 6; // rows kept drawn above and below the visible ones
@@ -37,14 +37,13 @@ const hash = (x, y) => {
 };
 
 // a pixel's colour: ice → fire by how hot its spot is (0..1), greyed out unless it's the loop
-// you're on, and green on the videos screen like everything else
+// you're on
 function tint(ice, fire, k, bright) {
   let c = mix3(ice, fire, k);
   if (!bright) {
     const l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
     c = mix3(c, [l, l, l], GREY);
   }
-  if (theme.green > 0.002) c = mix3(c, greenFor(c), theme.green);
   return `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
 }
 

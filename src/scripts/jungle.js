@@ -5,9 +5,7 @@
 // a tiny hidden grid, one texel per pixel-cell; each lit cell becomes one fine pixel on
 // screen. Idle, everything burns hot ice blue; while music plays it dissolves into fire
 // red. The cursor scatters the pixels, and embers / frost glints drift off the branches.
-// (The earlier rose + vein version lives in ./archive/jungle-roses-veins.js.)
 
-import { theme } from './theme.js';
 import { MIN_GAP } from './ticker.js';
 
 const TAU = Math.PI * 2;
@@ -35,12 +33,6 @@ const FIRE = [
   [[210, 24, 30], [232, 56, 22], [176, 14, 26]], // stems: blood red
   [[255, 122, 40], [255, 168, 60], [255, 92, 32]], // leaves: flame
   [[150, 16, 24], [170, 30, 20], [130, 10, 22]], // back layer
-];
-// video screen: everything green
-const GREEN = [
-  [[30, 190, 90], [50, 220, 110], [24, 160, 76]],
-  [[130, 255, 160], [96, 240, 140], [180, 255, 200]],
-  [[20, 110, 56], [26, 130, 64], [16, 96, 48]],
 ];
 const BACK_DIM = 0.45;
 
@@ -328,7 +320,6 @@ export function startJungle(canvas) {
     const data = ctx.getImageData(0, 0, GW, GH).data;
     px32.fill(0);
     const m = heat;
-    const gmode = theme.green;
     flickPhase += dt * (1.6 + m * 6);
     const R = 80 * dpr, R2 = R * R, PUSH = 18 * dpr;
     const mx = mouse.x * dpr, my = mouse.y * dpr;
@@ -394,11 +385,7 @@ export function startJungle(canvas) {
           rr += (fa[0] + (fb[0] - fa[0]) * w - rr) * k;
           gg += (fa[1] + (fb[1] - fa[1]) * w - gg) * k;
           bb += (fa[2] + (fb[2] - fa[2]) * w - bb) * k;
-        }
-        // video screen: dissolve into green, cell by cell
-        const gm = clamp(gmode * 1.6 - hsh * 0.6, 0, 1);
-        if (gm > 0) { const cg = GREEN[kind][vi]; rr += (cg[0] - rr) * gm; gg += (cg[1] - gg) * gm; bb += (cg[2] - bb) * gm; }
-        let bright = reduce ? 1 : 0.8 + 0.2 * Math.sin(flickPhase + hsh * 40);
+        }        let bright = reduce ? 1 : 0.8 + 0.2 * Math.sin(flickPhase + hsh * 40);
         if (kind === BACK) bright *= BACK_DIM;
         bright *= 1 + band * 0.6;
         // a freezing cell crackles: it flickers between dim and bright while it flips
@@ -432,8 +419,7 @@ export function startJungle(canvas) {
       e.x += (e.vx + Math.sin(t * 2 + e.ph) * 6 * dpr) * dt;
       e.y += e.vy * dt;
       const L = e.life;
-      if (gmode > 0.5) put(e.x, e.y, 120 + 60 * L, 255, 150 + 40 * L, 255 * L);
-      else if (e.fire) put(e.x, e.y, 255, 120 + 110 * L, 40 + 40 * L, 255 * L);
+      if (e.fire) put(e.x, e.y, 255, 120 + 110 * L, 40 + 40 * L, 255 * L);
       else {
         const tw = 0.5 + 0.5 * Math.sin(t * 9 + e.ph);
         put(e.x, e.y, 200 + 55 * tw, 236, 255, 255 * L * (0.4 + 0.6 * tw));
