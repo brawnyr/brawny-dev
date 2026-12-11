@@ -5,8 +5,8 @@
 // flicker and throw embers; with `bleed`, pixels now and then drip down like blood
 // before springing back.
 //
-// Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets) and
-// akintojim. Each project keeps its own copy on purpose, but fixes and
+// Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets),
+// akintojim and hum. Each project keeps its own copy on purpose, but fixes and
 // improvements go into all of them. Only this site's own options (bitmap and
 // ignite) stay here alone; steady is in every copy.
 
