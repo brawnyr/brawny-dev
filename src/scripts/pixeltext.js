@@ -415,13 +415,11 @@ export class PixelText {
       if (p.life <= 0 || reduceMotion) { this.dying.splice(i, 1); continue; }
       p.vx *= damp; p.vy *= damp;
       p.x += p.vx * dt; p.y += p.vy * dt;
-      let col;
-      if (p.merge) {
-        // same colour logic as the word it's joining
-        let hot = 1;
-        if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
-        col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
-      } else col = ICE[p.ice];
+      // the state at hand, fire while it burns and ice while it's cold: joining the next word, or
+      // going out on its own (the text cleared)
+      let hot = 1;
+      if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
+      const col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
       g.globalAlpha = p.life * (p.merge ? 0.7 : 0.8);
       g.fillStyle = rgb(col);
       g.fillRect(snap(p.x), snap(p.y), size, size);
