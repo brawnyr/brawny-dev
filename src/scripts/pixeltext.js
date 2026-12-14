@@ -56,7 +56,7 @@ export class PixelText {
   static sweepAt = null;
 
   constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
-    family = '"JetBrains Mono Variable", ui-monospace, monospace', tight = false, style = 'normal',
+    family = 'ui-monospace, monospace', tight = false, style = 'normal',
     bitmap = false, steady = false, dot = 0, ignite = 1, alive = 0 } = {}) {
     // alive: the shape never fully rests. Each pixel wanders a little around its spot on its own
     // slow path and the whole shape breathes, a touch livelier while playing (the player buttons).

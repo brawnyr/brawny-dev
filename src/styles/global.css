@@ -4,7 +4,7 @@
   --bone: #ecdfc4;
   --bone-dim: #b9ab8e;
   --ember: #ff6a2b;
-  --mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
   --player-h: 88px;
   color-scheme: dark;
 }
