@@ -7,6 +7,7 @@
 // Everything plays ~1.5 dB down so hot masters don't clip after resampling.
 
 import { PixelText, ICONS } from './pixeltext.js';
+import { textShape } from './pixelfont.js';
 import { BloodBar } from './bloodbar.js';
 import { VolumeBar } from './volumebar.js';
 import { LoopList } from './looplist.js';
@@ -42,17 +43,17 @@ export function startPlayer(root) {
 
   const blood = new BloodBar($('.blood'));
   // the time in the chunky bitmap pixel font, same size as the recorder's labels
-  const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
+  const timePix = new PixelText(timeHost, { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, steady: true });
   // when the loop you're on went up, under the scrubber in the same pixel font. It's sized to the
   // room the scrubber has, so it never runs into the volume or time: 3px pixels when the whole
   // "uploaded dec 4 6:19am" fits, 2px when it's narrower, then just the day, then nothing
   const barEl = $('.bar');
-  const upPix = new PixelText($('.uploaded'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, bitmap: true, steady: true });
+  const upPix = new PixelText($('.uploaded'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, steady: true });
   let upText = '';
   function fitUploaded() {
     const room = barEl.clientWidth;
     const day = upText.replace(/ \S+$/, '');
-    const wide = (t) => upPix.rasterize(t).cols;
+    const wide = (t) => textShape(t).cols;
     let cell = 3, text = upText;
     if (!upText) text = '';
     else if (wide(upText) * 3 <= room) cell = 3;

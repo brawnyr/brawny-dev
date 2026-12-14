@@ -1,4 +1,4 @@
-// Kinetic pixels: a shape (rasterized text or an icon bitmap) where each lit cell is
+// Kinetic pixels: a shape (text in the pixel font or an icon bitmap) where each lit cell is
 // a particle springing to its spot. Pixels at home burn hot (fire); pixels knocked
 // away cool to ice. Pointer scatters them and they re-form. Changing the shape makes
 // pixels fly from the old one into the new one. While "heat" is up (playing) they
@@ -7,8 +7,8 @@
 //
 // Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets),
 // akintojim and hum. Each project keeps its own copy on purpose, but fixes and
-// improvements go into all of them. Only this site's own options (bitmap and
-// ignite) stay here alone; steady is in every copy.
+// improvements go into all of them. Only this site's own option (ignite)
+// stays here alone; steady is in every copy.
 
 import { subscribe, unsubscribe, reduceMotion, fit } from './ticker.js';
 import { textShape } from './pixelfont.js';
@@ -55,9 +55,8 @@ export class PixelText {
   // viewport x, y has caught fire, so it lights up as the play button's blast passes it. Unset: left to right.
   static sweepAt = null;
 
-  constructor(host, { cell = 3, glyph = 11, pad = 28, weight = 800, bleed = false, repel = 1, embers = 1, idleWarm = 1,
-    family = 'ui-monospace, monospace', tight = false, style = 'normal',
-    bitmap = false, steady = false, dot = 0, ignite = 1, alive = 0 } = {}) {
+  constructor(host, { cell = 3, glyph = 11, pad = 28, bleed = false, repel = 1, embers = 1, idleWarm = 1,
+    steady = false, dot = 0, ignite = 1, alive = 0 } = {}) {
     // alive: the shape never fully rests. Each pixel wanders a little around its spot on its own
     // slow path and the whole shape breathes, a touch livelier while playing (the player buttons).
     // 1 = the usual amount; 0 = still.
@@ -69,17 +68,10 @@ export class PixelText {
     // steady: when the text changes, pixels that stay lit stay put and only the characters that
     // change morph, like murk's readouts. For counters (the time): " / 0:30" never twitches.
     this.steady = steady;
-    // bitmap: text drawn from the hand-made 5x7 pixel font (pixelfont.js), like the recorder and
-    // the plugins, instead of sampled from a smooth font. Chunkier, and easier to read.
-    this.bitmap = bitmap;
-    this.family = family;
-    this.fontStyle = style;
-    this.tight = tight; // crop to the glyphs' real height (display fonts) instead of a fixed line
     this.host = host;
     this.cell = cell;
     this.glyph = glyph;
     this.pad = pad;
-    this.weight = weight;
     this.bleed = bleed;
     this.repel = repel;
     this.embers = embers;
@@ -135,54 +127,10 @@ export class PixelText {
     this.mouse.y = e.clientY - r.top;
   }
 
-  rasterize(text) {
-    if (this.bitmap) return textShape(text);
-    const c = document.createElement('canvas');
-    const g = c.getContext('2d', { willReadFrequently: true });
-    const font = `${this.fontStyle} ${this.weight} ${this.glyph}px ${this.family}`;
-    g.font = font;
-    // generous margins: display fonts often draw past their reported width / height
-    const m = Math.ceil(this.glyph * 0.5);
-    const w = Math.ceil(g.measureText(text).width) + m * 2;
-    const h = Math.ceil(this.glyph * 1.6) + m * 2;
-    c.width = w;
-    c.height = h;
-    g.font = font;
-    g.textBaseline = 'top';
-    g.fillStyle = '#fff';
-    g.fillText(text, m, m);
-    const d = g.getImageData(0, 0, w, h).data;
-    const pts = [];
-    let minX = w, maxX = 0, minY = h, maxY = 0;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (d[(y * w + x) * 4 + 3] > 110) {
-          pts.push([x, y]);
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
-      }
-    }
-    // mono text keeps a constant line height so changing digits don't jump;
-    // display fonts crop to the glyphs' real extent
-    const top = this.tight ? minY : m + Math.round(this.glyph * 0.12);
-    return {
-      pts: pts.map(([x, y]) => [x - minX, y - top]),
-      cols: pts.length ? maxX - minX + 1 : 0,
-      rows: this.tight ? maxY - minY + 1 : Math.round(this.glyph * 1.05),
-    };
-  }
-
-  async setText(text) {
-    if (text === this.key) return;
-    this.key = text;
-    // make sure the face is actually loaded before reading its pixels
-    try { await document.fonts.load(`${this.fontStyle} ${this.weight} ${this.glyph}px ${this.family}`, text); } catch {}
-    if (text !== this.key) return;
-    const { pts, cols, rows } = this.rasterize(text);
-    this.setPoints(pts, cols, rows);
+  /** Text in the hand-drawn 5x7 pixel font (pixelfont.js). */
+  setText(text) {
+    const { pts, cols, rows } = textShape(text);
+    this.setShape(text, pts, cols, rows);
   }
 
   setShape(key, pts, cols, rows) {
