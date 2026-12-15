@@ -1,7 +1,6 @@
 // Copied from work-log/src/scripts/pixelfont.js (the recorder's font, music-tools/rec_assets, plus a few glyphs)
 // so brawny.dev's title, date and time use the same chunky pixel letters as the recorder and the plugins.
-// Copied from music-tools/rec_assets/pixelfont.js (the recorder) so the work log reads the same.
-// Added here: " # * $ @ ~ [ ] ; | ✓ ★ ! · → ½ ¼ ¾ ⅛ glyphs, and `glyph()` for the sheet renderer.
+// The work log's extra glyphs come with it (" # * $ @ ~ [ ] ; | ✓ ★ ! · → ½ ¼ ¾ ⅛), and `glyph()` (the guitar neck's labels).
 // A hand-drawn 5x7 bitmap font (plus a descender row), so text sits on the same crisp
 // pixel grid as the record button instead of being sampled from a smooth font.
 // textShape(str) -> { pts, cols, rows } for PixelText.setShape. Letters are lowercase only.

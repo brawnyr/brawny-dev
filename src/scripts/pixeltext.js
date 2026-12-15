@@ -2,8 +2,7 @@
 // a particle springing to its spot. Pixels at home burn hot (fire); pixels knocked
 // away cool to ice. Pointer scatters them and they re-form. Changing the shape makes
 // pixels fly from the old one into the new one. While "heat" is up (playing) they
-// flicker and throw embers; with `bleed`, pixels now and then drip down like blood
-// before springing back.
+// flicker and throw embers.
 //
 // Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets),
 // akintojim and hum. Each project keeps its own copy on purpose, but fixes and
@@ -16,7 +15,6 @@ import { blast } from './theme.js';
 
 const FIRE = [[255, 59, 31], [255, 106, 43], [255, 154, 60], [255, 200, 87]];
 const ICE = [[120, 200, 255], [88, 168, 255], [176, 228, 255], [64, 140, 240]];
-const BLOOD = [176, 16, 30];
 const FROST_SHARE = 0.07; // a few pixels stay icy inside the fire
 
 const rgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
@@ -55,8 +53,8 @@ export class PixelText {
   // viewport x, y has caught fire, so it lights up as the play button's blast passes it. Unset: left to right.
   static sweepAt = null;
 
-  constructor(host, { cell = 3, glyph = 11, pad = 28, bleed = false, repel = 1, embers = 1, idleWarm = 1,
-    steady = false, dot = 0, ignite = 1, alive = 0 } = {}) {
+  constructor(host, { cell = 3, glyph = 11, pad = 28, repel = 1, embers = 1, idleWarm = 1,
+    steady = false, ignite = 1, alive = 0 } = {}) {
     // alive: the shape never fully rests. Each pixel wanders a little around its spot on its own
     // slow path and the whole shape breathes, a touch livelier while playing (the player buttons).
     // 1 = the usual amount; 0 = still.
@@ -64,7 +62,6 @@ export class PixelText {
     // ignite: how long an idleWarm < 1 shape takes to catch fire / freeze, as a multiple of the
     // usual (~1 s). The player's words use a short one so play / pause lands at once.
     this.ignite = ignite;
-    this.dot = dot; // square size in px; 0 = cell minus a one-pixel gap (solid below 3px cells on 1x screens)
     // steady: when the text changes, pixels that stay lit stay put and only the characters that
     // change morph, like murk's readouts. For counters (the time): " / 0:30" never twitches.
     this.steady = steady;
@@ -72,7 +69,6 @@ export class PixelText {
     this.cell = cell;
     this.glyph = glyph;
     this.pad = pad;
-    this.bleed = bleed;
     this.repel = repel;
     this.embers = embers;
     this.heat = 0; // 0 idle, 1 playing
@@ -246,7 +242,7 @@ export class PixelText {
       y = hy + Math.sin(a) * d * 0.6;
     }
     return {
-      x, y, hx, hy, vx: 0, vy: 0, drip: 0,
+      x, y, hx, hy, vx: 0, vy: 0,
       fire: (Math.random() * FIRE.length) | 0,
       ice: (Math.random() * ICE.length) | 0,
       frost: Math.random() < FROST_SHARE,
@@ -267,11 +263,11 @@ export class PixelText {
     // squares snap to whole screen pixels: a 1.5px square at a fractional spot blurs on a 1x screen
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const snap = (v) => Math.round(v * dpr) / dpr;
-    const size = this.dot || (c >= 3 ? c - 1 : dpr >= 2 ? c - 0.5 : c);
+    const size = c >= 3 ? c - 1 : dpr >= 2 ? c - 0.5 : c;
     const heat = this.heat;
     const k = 70, damp = Math.exp(-10 * dt);
     const R = em * 0.8 * this.repel, R2 = R * R;
-    // keep the overall ember / drip count similar no matter how fine the pixels are
+    // keep the overall ember count similar no matter how fine the pixels are
     const density = Math.min(1, (c / 4) ** 2);
     const cool = em * 0.45;
     const goal = heat > 0 ? 1 : this.idleWarm;
@@ -279,9 +275,8 @@ export class PixelText {
     else this.warm += (goal - this.warm) * (1 - Math.exp(-dt / ((goal > this.warm ? 0.35 : 0.6) * this.ignite)));
     const warm = this.warm, sweep = this.idleWarm < 1;
     if (sweep) this.host.classList.toggle('frozen', warm < 0.4);
-    // frozen pixels don't throw embers or bleed
+    // frozen pixels don't throw embers
     const emberRate = reduceMotion ? 0 : (0.05 + heat * 0.9) * density * this.embers * warm;
-    const dripRate = reduceMotion || !this.bleed ? 0 : (0.06 + heat * 0.25) * density * warm;
     // alive: where each pixel's spot sits this frame (its home, breathing and wandering)
     const alive = reduceMotion ? 0 : this.alive;
     if (alive) busy = true;
@@ -305,7 +300,6 @@ export class PixelText {
           p.vx += (Math.random() - 0.5) * 30 * kick;
           p.arriving = false;
         }
-        if (p.drip <= 0 && Math.random() < dripRate * dt) p.drip = 0.9 + Math.random() * 1.2;
         const mx = p.x - this.mouse.x, my = p.y - this.mouse.y, d2 = mx * mx + my * my;
         if (d2 < R2) {
           const d = Math.sqrt(d2) || 1, f = (1 - d / R) * 2200 * kick * dt;
@@ -313,15 +307,8 @@ export class PixelText {
           p.vy += (my / d) * f;
           p.arriving = false;
         }
-        if (p.drip > 0) {
-          // bleeding: slide down slowly, ignoring the spring until the drip ends
-          p.drip -= dt;
-          p.vy += 60 * kick * dt;
-          p.vx *= 0.9;
-        } else {
-          p.vx += (hx - p.x) * k * dt;
-          p.vy += (hy - p.y) * k * dt;
-        }
+        p.vx += (hx - p.x) * k * dt;
+        p.vy += (hy - p.y) * k * dt;
         p.vx *= damp;
         p.vy *= damp;
         p.x += p.vx * dt;
@@ -331,16 +318,14 @@ export class PixelText {
       }
 
       const disp = Math.hypot(p.x - hx, p.y - hy);
-      if (disp > 0.25 || p.drip > 0 || Math.abs(p.vx) + Math.abs(p.vy) > 2) busy = true;
+      if (disp > 0.25 || Math.abs(p.vx) + Math.abs(p.vy) > 2) busy = true;
       // Pushed or flicked away it cools with the distance; flying into a changed shape (text that
       // changes while it burns) it keeps the state at hand, so no blue pixels morph into burning text
       if (p.arriving && disp < 0.25 && Math.abs(p.vx) + Math.abs(p.vy) < 2) p.arriving = false; // home
       let hot = p.arriving ? 1 : Math.max(0, 1 - disp / cool);
       if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
       if (p.frost) hot *= 0.12;
-      let col;
-      col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
-      if (p.drip > 0) col = lerp3(col, BLOOD, Math.min(1, disp / (em * 0.15)));
+      const col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
       const flick = 0.8 + 0.2 * Math.sin(t * (6 + heat * 10) + p.ph);
       const shimmer = sweep ? 0.88 + 0.12 * Math.sin(t * 1.7 + p.ph) : 1; // frost glints
       // the glint pops between steps, like the recorder, murk and christ, instead of fading too gently to see

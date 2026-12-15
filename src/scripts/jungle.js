@@ -385,7 +385,8 @@ export function startJungle(canvas) {
           rr += (fa[0] + (fb[0] - fa[0]) * w - rr) * k;
           gg += (fa[1] + (fb[1] - fa[1]) * w - gg) * k;
           bb += (fa[2] + (fb[2] - fa[2]) * w - bb) * k;
-        }        let bright = reduce ? 1 : 0.8 + 0.2 * Math.sin(flickPhase + hsh * 40);
+        }
+        let bright = reduce ? 1 : 0.8 + 0.2 * Math.sin(flickPhase + hsh * 40);
         if (kind === BACK) bright *= BACK_DIM;
         bright *= 1 + band * 0.6;
         // a freezing cell crackles: it flickers between dim and bright while it flips

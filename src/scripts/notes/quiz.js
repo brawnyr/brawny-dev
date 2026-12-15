@@ -84,7 +84,7 @@ export function startNotes(root) {
   // drag / pinch / wheel to move around the guitar; where you leave it is kept
   neck.setView(store.view);
   neck.controls($('.view'), (v) => { store.view = v; save(); });
-  addEventListener('resize', () => { neck.size(); neck.aim(cur.fret, store.range); });
+  addEventListener('resize', () => neck.size());
 
   // keys: naturals along the bottom, sharps / flats between them above, like a keyboard
   const keys = [];
@@ -142,7 +142,6 @@ export function startNotes(root) {
     cur = pick();
     last = id(cur.string, cur.fret);
     neck.spot = cur; neck.mood = 'ask';
-    neck.aim(cur.fret, store.range);
     neck.setLabel('?', BONE);
     keys.forEach((b) => { b.state = ''; paintKey(b); });
     $('#say').textContent = `string ${6 - cur.string}, fret ${cur.fret}`;

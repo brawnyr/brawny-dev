@@ -47,23 +47,21 @@ export function startPlayer(root) {
   // when the loop you're on went up, under the scrubber in the same pixel font. It's sized to the
   // room the scrubber has, so it never runs into the volume or time: 3px pixels when the whole
   // "uploaded dec 4 6:19am" fits, 2px when it's narrower, then just the day, then nothing
-  const barEl = $('.bar');
   const upPix = new PixelText($('.uploaded'), { cell: 3, glyph: 8, pad: 24, idleWarm: 0, ignite: 0.25, steady: true });
   let upText = '';
   function fitUploaded() {
-    const room = barEl.clientWidth;
+    const room = bar.clientWidth;
     const day = upText.replace(/ \S+$/, '');
     const wide = (t) => textShape(t).cols;
     let cell = 3, text = upText;
-    if (!upText) text = '';
-    else if (wide(upText) * 3 <= room) cell = 3;
+    if (wide(upText) * 3 <= room) cell = 3;
     else if (wide(upText) * 2 <= room) cell = 2;
     else if (wide(day) * 2 <= room) { cell = 2; text = day; }
     else text = '';
     if (cell !== upPix.cell) { upPix.cell = cell; upPix.key = null; }
     upPix.setText(text);
   }
-  new ResizeObserver(fitUploaded).observe(barEl);
+  new ResizeObserver(fitUploaded).observe(bar);
 
   // every loop in the middle of the screen, newest first: scroll and tap one to select it,
   // then press play to hear it (like the arrows)
