@@ -16,6 +16,4 @@ export type Track = {
 };
 
 export const tracks: Track[] = [
-  { id: 'loop1', title: 'loop1', kind: 'loop', src: '/music/loop1.wav', added: '2026-12-13T10:20:04-05:00' },
-  { id: 'loop2', title: 'loop2', kind: 'loop', src: '/music/loop2.wav', added: '2026-12-19T06:53:35-05:00' },
 ];
