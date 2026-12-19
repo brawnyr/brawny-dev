@@ -137,7 +137,17 @@ export function startPlayer(root) {
     const go = () => streamFor(item);
     if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 300);
   };
-  const getCtx = () => {
+  // fresh = the play press. A phone can leave the audio stuck or silent (the screen locking, another
+  // app playing, Bluetooth or the car taking the audio) and it doesn't always come back, so every
+  // press from stopped gets a new one: nothing stale can keep it quiet. The loops' buffers aren't
+  // tied to a context, so nothing has to load again
+  const getCtx = (fresh = false) => {
+    if (ctx && fresh && (!loopOn || ctx.state !== 'running')) {
+      if (loopOn) pause();
+      ctx.onstatechange = null;
+      try { ctx.close(); } catch {}
+      ctx = null;
+    }
     if (!ctx) {
       // On an iPhone, web audio plays as media, like a music app: the silent switch doesn't mute it
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
@@ -146,14 +156,20 @@ export function startPlayer(root) {
       out = ctx.createGain();
       out.gain.value = level();
       out.connect(ctx.destination);
+      // cut off mid-play (a call, the car, another app): show it paused, so play starts it again
+      const mine = ctx;
+      ctx.onstatechange = () => { if (ctx === mine && mine.state !== 'running' && loopOn) pause(); };
     }
     return ctx;
   };
+  const WAKE_MS = 2000; // how long play waits for the audio to start before giving up on this press
   // the whole loop, once it's all in
   const getBuffer = (item) => {
     if (!buffers.has(item.src)) {
       const s = streamFor(item);
-      const p = s.finished.then(() => s.buffer || getCtx().decodeAudioData(s.raw));
+      // a file that can't stream is decoded by a throwaway context, so a play press swapping the
+      // real one never cuts a decode off
+      const p = s.finished.then(() => s.buffer || new OfflineAudioContext(2, 1, LOOP_RATE).decodeAudioData(s.raw));
       p.catch(() => buffers.delete(item.src));
       buffers.set(item.src, p);
     }
@@ -230,13 +246,17 @@ export function startPlayer(root) {
     const item = cur;
     // a loop can take a moment to download: pressing pause (or picking another loop) meanwhile
     // cancels this play, so it doesn't start up after you've stopped it
+    if (loopOn) return;
+    const c = getCtx(true); // before the ask: swapping a stuck one pauses, which cancels asks
     const ask = ++playAsk;
     loading = true;
-    const c = getCtx();
     const s = streamFor(item);
+    // resume has to be asked for right here in the press; it's waited on below, but not forever
+    const waking = c.state === 'running' ? null : c.resume().catch(() => {});
     let streaming;
     try {
-      if (c.state === 'suspended') await c.resume();
+      if (waking) await Promise.race([waking, new Promise((r) => setTimeout(r, WAKE_MS))]);
+      if (c.state !== 'running') throw new Error('audio would not start');
       streaming = (await s.header) && !s.done && s.rate === c.sampleRate;
     } catch {
       if (ask === playAsk) loading = false;
