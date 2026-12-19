@@ -1,7 +1,9 @@
 // The player bar.
 // Songs: <audio>, keeps going through the songs, and hooks into the Media Session API
 //        so lock-screen, Bluetooth and car controls + track info work.
-// Loops: Web Audio buffer with loop=true, so they repeat sample-accurately with no gap.
+// Loops: Web Audio buffer with loop=true, so they repeat sample-accurately with no gap. A loop
+//        starts as soon as its first seconds have downloaded (loopstream.js): the first time
+//        through plays piece by piece as it comes in, then the whole buffer loops.
 // The loops are listed in the middle of the screen (looplist.js); the time is kinetic
 // fire / ice pixels and progress is a tube filling with blood.
 // Everything plays ~1.5 dB down so hot masters don't clip after resampling.
@@ -13,10 +15,15 @@ import { VolumeBar } from './volumebar.js';
 import { LoopList } from './looplist.js';
 import { tap } from './haptic.js';
 import { blast } from './theme.js';
+import { LoopStream } from './loopstream.js';
 
 const VOL_STORE = 'brawny.volume';
 const HEADROOM = 0.84; // ≈ -1.5 dB
 const FADE_IN = 0.03, FADE_OUT = 0.04; // seconds: tiny fades so start/stop never pop
+const LOOP_RATE = 44100; // the MAKEBETTERMACHINE prints at this rate: at the context's own rate a loop can stream
+const LEAD = 0.05;       // seconds between scheduling a piece of a streaming loop and it playing
+const PIECE = 1;         // seconds of a streaming loop per piece
+const FIRST = 2;         // seconds that have to be in before a streaming loop starts
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 // when it went up: "nov 29 9:28pm", with the year once it isn't this year
 const when = (iso) => {
@@ -109,42 +116,53 @@ export function startPlayer(root) {
   audio.volume = level();
 
   // web audio for loops
-  let ctx = null, out = null, src = null, srcGain = null, loopT0 = 0, loopOff = 0, loopOn = false, raf = 0;
+  let ctx = null, out = null, srcs = [], srcGain = null, loopT0 = 0, loopOff = 0, loopOn = false, raf = 0;
+  let unstream = null; // stops a streaming loop being fed more pieces
   const buffers = new Map();
-  // A loop's WAV is a couple of MB: on a phone, downloading it only when play is pressed meant
-  // seconds of nothing. So the loop on screen is fetched in the background as soon as it's shown,
-  // and play only has to decode it (decoding stays on press, in the real audio context, as before).
-  const bytes = new Map();
-  const fetchBytes = (src) => {
-    if (!bytes.has(src)) {
-      const p = fetch(src).then((r) => { if (!r.ok) throw new Error(`${src}: ${r.status}`); return r.arrayBuffer(); });
-      p.catch(() => bytes.delete(src)); // a failed download is tried again next time
-      bytes.set(src, p);
+  // The loop on screen starts downloading in the background as soon as it's shown, so play has
+  // less (or nothing) to wait for.
+  const streams = new Map();
+  const streamFor = (item) => {
+    let s = streams.get(item.src);
+    if (!s) {
+      s = new LoopStream(item.src);
+      s.finished.catch(() => { if (streams.get(item.src) === s) streams.delete(item.src); }); // tried again next time
+      streams.set(item.src, s);
     }
-    return bytes.get(src);
+    return s;
   };
   const saveData = !!navigator.connection?.saveData;
   const prefetch = (item) => {
     if (item.kind !== 'loop' || saveData || buffers.has(item.src)) return;
-    const go = () => fetchBytes(item.src).catch(() => {});
+    const go = () => streamFor(item);
     if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 300);
   };
   const getCtx = () => {
     if (!ctx) {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      // On an iPhone, web audio plays as media, like a music app: the silent switch doesn't mute it
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+      const AC = window.AudioContext || window.webkitAudioContext;
+      try { ctx = new AC({ sampleRate: LOOP_RATE }); } catch { ctx = new AC(); }
       out = ctx.createGain();
       out.gain.value = level();
       out.connect(ctx.destination);
     }
     return ctx;
   };
+  // the whole loop, once it's all in
   const getBuffer = (item) => {
     if (!buffers.has(item.src)) {
-      const p = fetchBytes(item.src).then((b) => { bytes.delete(item.src); return getCtx().decodeAudioData(b); });
+      const s = streamFor(item);
+      const p = s.finished.then(() => s.buffer || getCtx().decodeAudioData(s.raw));
       p.catch(() => buffers.delete(item.src));
       buffers.set(item.src, p);
     }
     return buffers.get(item.src);
+  };
+  // how long the loop is, as soon as its header is in
+  const loopSeconds = async (item) => {
+    const s = streamFor(item);
+    return (await s.header) ? s.seconds : (await getBuffer(item)).duration;
   };
 
   let cur = items[0];
@@ -210,14 +228,28 @@ export function startPlayer(root) {
   async function play() {
     if (!isLoop()) { audio.volume = 0; return fadeSong(true); }
     const item = cur;
-    // a loop can take a moment to download and decode: pressing pause (or picking another
-    // loop) meanwhile cancels this play, so it doesn't start up after you've stopped it
+    // a loop can take a moment to download: pressing pause (or picking another loop) meanwhile
+    // cancels this play, so it doesn't start up after you've stopped it
     const ask = ++playAsk;
     loading = true;
     const c = getCtx();
-    let buf;
+    const s = streamFor(item);
+    let streaming;
     try {
       if (c.state === 'suspended') await c.resume();
+      streaming = (await s.header) && !s.done && s.rate === c.sampleRate;
+    } catch {
+      if (ask === playAsk) loading = false;
+      return;
+    }
+    if (ask !== playAsk) return; // cancelled while loading
+    if (streaming) {
+      loading = false;
+      if (loopOn || cur !== item) return;
+      return playStreaming(c, s);
+    }
+    let buf;
+    try {
       buf = await getBuffer(item);
     } catch {
       if (ask === playAsk) loading = false;
@@ -226,27 +258,94 @@ export function startPlayer(root) {
     if (ask !== playAsk) return; // cancelled while loading
     loading = false;
     if (loopOn || cur !== item) return; // already started, or user moved on while loading
-    // the waveform doesn't start at zero, so starting cold pops: fade in over 30 ms
     const now = c.currentTime;
-    srcGain = c.createGain();
-    srcGain.gain.setValueAtTime(0, now);
-    srcGain.gain.linearRampToValueAtTime(1, now + FADE_IN);
-    srcGain.connect(out);
-    src = c.createBufferSource();
+    fadeInAt(c, now);
+    const src = c.createBufferSource();
     src.buffer = buf;
     src.loop = true;
     src.connect(srcGain);
     const off = loopOff % buf.duration;
     src.start(now, off);
+    srcs = [src];
     loopT0 = now - off;
+    started(c, buf.duration);
+  }
+
+  // the waveform doesn't start at zero, so starting cold pops: fade in over 30 ms
+  function fadeInAt(c, at) {
+    srcGain = c.createGain();
+    srcGain.gain.setValueAtTime(0, at);
+    srcGain.gain.linearRampToValueAtTime(1, at + FADE_IN);
+    srcGain.connect(out);
+  }
+
+  function started(c, dur) {
     loopOn = true;
     setPlaying(true);
     const step = () => {
       if (!loopOn) return;
-      showProgress((c.currentTime - loopT0) % buf.duration, buf.duration);
+      showProgress(c.currentTime >= loopT0 ? (c.currentTime - loopT0) % dur : loopOff % dur, dur);
       raf = requestAnimationFrame(step);
     };
     step();
+  }
+
+  // A loop still downloading: what's in plays a piece at a time, each piece starting on the exact
+  // frame the last one ends, and once the whole loop is in, the whole buffer takes over at the end
+  // of this time through and loops with no gap. If the download falls behind, it waits for more
+  // and carries on from there.
+  function playStreaming(c, s) {
+    const rate = s.rate, dur = s.seconds;
+    let at = Math.floor((loopOff % dur) * rate); // the next frame to schedule
+    let next = null;                              // when it plays, in frames of context time
+    const playing = srcs = [];
+    srcGain = null;
+    const feed = () => {
+      const now = Math.ceil(c.currentTime * rate);
+      for (;;) {
+        if (at >= s.frames) {
+          if (!s.done) return;
+          if (next < now) { const late = now + Math.round(LEAD * rate) - next; next += late; loopT0 += late / rate; }
+          const whole = c.createBufferSource();
+          whole.buffer = s.buffer;
+          whole.loop = true;
+          whole.connect(srcGain);
+          whole.start(next / rate, 0);
+          playing.push(whole);
+          unstream?.();
+          unstream = null;
+          buffers.set(s.src, Promise.resolve(s.buffer));
+          return;
+        }
+        const n = Math.min(Math.round(PIECE * rate), s.frames - at);
+        if (s.have - at < (next === null ? Math.min(Math.round(FIRST * rate), s.frames - at) : n)) return;
+        const lead = Math.round(LEAD * rate);
+        if (next === null) {
+          next = now + lead;
+          fadeInAt(c, next / rate);
+          loopT0 = (next - at) / rate;
+        } else if (next < now) {
+          // ran dry: a gap, and the clock moves with it
+          const late = now + lead - next;
+          next += late;
+          loopT0 += late / rate;
+        }
+        const piece = c.createBuffer(s.channels, n, rate);
+        for (let ch = 0; ch < s.channels; ch++) piece.copyToChannel(s.chans[ch].subarray(at, at + n), ch);
+        const src = c.createBufferSource();
+        src.buffer = piece;
+        src.connect(srcGain);
+        src.start(next / rate);
+        src.onended = () => { const i = playing.indexOf(src); if (i >= 0) playing.splice(i, 1); src.disconnect(); };
+        playing.push(src);
+        next += n;
+        at += n;
+      }
+    };
+    loopT0 = Infinity; // nothing playing yet: the time shows where it will start
+    unstream = s.on(feed);
+    started(c, dur);
+    feed();
   }
 
   function pause() {
@@ -254,17 +353,25 @@ export function startPlayer(root) {
     playAsk++; // a play still loading won't start
     loading = false;
     if (!loopOn) return;
+    unstream?.();
+    unstream = null;
     const now = ctx.currentTime;
-    loopOff = now - loopT0;
+    if (now >= loopT0) loopOff = now - loopT0; // a streaming loop that hadn't started stays where it was
     cancelAnimationFrame(raf);
     // fade out over 40 ms, then stop: no pop
-    const s = src, g = srcGain;
-    g.gain.cancelScheduledValues(now);
-    g.gain.setValueAtTime(g.gain.value, now);
-    g.gain.linearRampToValueAtTime(0, now + FADE_OUT);
-    s.stop(now + FADE_OUT + 0.01);
-    s.onended = () => { s.disconnect(); g.disconnect(); };
-    src = srcGain = null;
+    const g = srcGain;
+    if (g) {
+      g.gain.cancelScheduledValues(now);
+      g.gain.setValueAtTime(g.gain.value, now);
+      g.gain.linearRampToValueAtTime(0, now + FADE_OUT);
+    }
+    for (const s of srcs) {
+      try { s.stop(now + FADE_OUT + 0.01); } catch {}
+      s.onended = () => s.disconnect();
+    }
+    if (g) setTimeout(() => g.disconnect(), (FADE_OUT + 0.1) * 1000);
+    srcs = [];
+    srcGain = null;
     loopOn = false;
     setPlaying(false);
   }
@@ -329,7 +436,7 @@ export function startPlayer(root) {
     const r = bar.getBoundingClientRect();
     return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
   };
-  const durationNow = async () => (isLoop() ? (await getBuffer(cur)).duration : audio.duration || 0);
+  const durationNow = async () => (isLoop() ? loopSeconds(cur) : audio.duration || 0);
   async function preview(f) {
     scrubFrac = f;
     const d = await durationNow();
@@ -340,12 +447,12 @@ export function startPlayer(root) {
       if (audio.duration) audio.currentTime = f * audio.duration;
       return;
     }
-    const buf = await getBuffer(cur);
+    const dur = await loopSeconds(cur);
     const wasOn = loopOn;
     if (wasOn) pause();
-    loopOff = f * buf.duration;
+    loopOff = f * dur;
     if (wasOn) play();
-    else showProgress(loopOff, buf.duration, true);
+    else showProgress(loopOff, dur, true);
   }
   bar.addEventListener('pointerdown', (e) => {
     scrubbing = true;
