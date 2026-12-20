@@ -1,6 +1,6 @@
 # brawny.dev
 
-Brawny's loops, plus a guitar note trainer at /guitar.
+Brawny's loops.
 Built with [Astro](https://astro.build); static output, deploys to Vercel with zero config.
 
 ## Run it
@@ -29,9 +29,6 @@ and car displays via the Media Session API.
 - `src/scripts/player.js`: the music player
 - `src/styles/global.css`: palette and layout
 - `src/pages/index.astro`: the home page
-- `src/pages/guitar.astro` + `src/scripts/notes/`: **brawny.dev/guitar** (/notes redirects there). A 3D pixel
-  guitar neck: a spot lights up on a string and you tap its note. Drag to turn it, two fingers (or right / shift
-  drag) to slide, pinch or scroll to zoom, double-tap to reset. `neck.js` is its own renderer, apart from the jungle.
 
 ## Deploy (Vercel + brawny.dev)
 
