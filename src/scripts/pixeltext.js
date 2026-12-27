@@ -5,7 +5,7 @@
 // flicker and throw embers.
 //
 // Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets),
-// akintojim and hum. Each project keeps its own copy on purpose, but fixes and
+// e-pentatonic and hum. Each project keeps its own copy on purpose, but fixes and
 // improvements go into all of them. Only this site's own option (ignite)
 // stays here alone; steady is in every copy.
 
