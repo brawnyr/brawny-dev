@@ -13,7 +13,7 @@ npm run build    # outputs to dist/
 
 ## Add a loop
 
-Print it on the MAKEBETTERMACHINE (in music-tools). Each print goes up here by itself: the WAV is
+Print it on finnish (in music-tools). Each print goes up here by itself: the WAV is
 copied to `public/music/`, listed in `src/data/tracks.ts`, committed, pushed, and Vercel deploys it.
 
 The player bar plays the whole library front to back, loops, remembers your volume,

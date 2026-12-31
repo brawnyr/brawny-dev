@@ -20,7 +20,7 @@ import { LoopStream } from './loopstream.js';
 const VOL_STORE = 'brawny.volume';
 const HEADROOM = 0.84; // ≈ -1.5 dB
 const FADE_IN = 0.03, FADE_OUT = 0.04; // seconds: tiny fades so start/stop never pop
-const LOOP_RATE = 44100; // the MAKEBETTERMACHINE prints at this rate: at the context's own rate a loop can stream
+const LOOP_RATE = 44100; // finnish prints at this rate: at the context's own rate a loop can stream
 const LEAD = 0.05;       // seconds between scheduling a piece of a streaming loop and it playing
 const PIECE = 1;         // seconds of a streaming loop per piece
 const FIRST = 2;         // seconds that have to be in before a streaming loop starts
