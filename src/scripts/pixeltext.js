@@ -7,7 +7,7 @@
 // Copies of this engine live in work-log, food-workout-log, music-tools (rec_assets),
 // e-pentatonic and hum. Each project keeps its own copy on purpose, but fixes and
 // improvements go into all of them. Only this site's own option (ignite)
-// stays here alone; steady is in every copy.
+// stays here alone. The log's two copies still have the older morphs, on purpose.
 
 import { subscribe, unsubscribe, reduceMotion, fit } from './ticker.js';
 import { textShape } from './pixelfont.js';
@@ -54,7 +54,7 @@ export class PixelText {
   static sweepAt = null;
 
   constructor(host, { cell = 3, glyph = 11, pad = 28, repel = 1, embers = 1, idleWarm = 1,
-    steady = false, ignite = 1, alive = 0 } = {}) {
+    ignite = 1, alive = 0 } = {}) {
     // alive: the shape never fully rests. Each pixel wanders a little around its spot on its own
     // slow path and the whole shape breathes, a touch livelier while playing (the player buttons).
     // 1 = the usual amount; 0 = still.
@@ -62,9 +62,6 @@ export class PixelText {
     // ignite: how long an idleWarm < 1 shape takes to catch fire / freeze, as a multiple of the
     // usual (~1 s). The player's words use a short one so play / pause lands at once.
     this.ignite = ignite;
-    // steady: when the text changes, pixels that stay lit stay put and only the characters that
-    // change morph, like murk's readouts. For counters (the time): " / 0:30" never twitches.
-    this.steady = steady;
     this.host = host;
     this.cell = cell;
     this.glyph = glyph;
@@ -135,21 +132,26 @@ export class PixelText {
     this.setPoints(pts, cols, rows);
   }
 
-  // a steady change, like murk's readouts: pixels whose spot is still lit stay exactly where they
-  // are (so " / 0:30" holds still), the spots that change take the nearest pixels the old text no
-  // longer needs, which fly over and morph the digit; whatever's left joins the new text
-  setSteady(pts, c, pad) {
+  // The one morph. Pixels whose spot is still lit stay exactly where they are (so a unit or a colon holds
+  // still). The spots that change take the nearest pixels nothing kept, which
+  // fly over, and any still missing are made new. Pixels the new shape has no spot for are deleted on the spot.
+  morph(pts, c, pad) {
     const old = this.parts;
     const byHome = new Map(old.map((p, i) => [`${p.hx},${p.hy}`, i]));
     const used = new Uint8Array(old.length);
     const homes = pts.map(([tx, ty]) => [pad + tx * c, pad + ty * c]);
     const next = new Array(homes.length);
-    // first pass: every spot that's still lit keeps its pixel, untouched
-    homes.forEach(([hx, hy], n) => {
-      const i = byHome.get(`${hx},${hy}`);
-      if (i !== undefined && !used[i]) { used[i] = 1; next[n] = old[i]; }
-    });
-    // second pass: the new spots morph in from the nearest pixels nothing kept
+    const keep = (n, i) => {
+      if (i === undefined || used[i]) return;
+      const p = old[i], [hx, hy] = homes[n];
+      used[i] = 1;
+      p.hx = hx;
+      p.hy = hy;
+      next[n] = p;
+    };
+    // every spot that's still lit keeps its pixel
+    homes.forEach(([hx, hy], n) => keep(n, byHome.get(`${hx},${hy}`)));
+    // the rest take the nearest pixels nothing kept
     const reach = (this.em * 1.5) ** 2;
     homes.forEach(([hx, hy], n) => {
       if (next[n]) return;
@@ -160,14 +162,24 @@ export class PixelText {
         if (dd < bd) { bd = dd; best = i; }
       }
       if (best >= 0) {
-        used[best] = 1;
-        old[best].hx = hx;
-        old[best].hy = hy;
-        old[best].arriving = true;
-        next[n] = old[best];
+        keep(n, best);
+        next[n].arriving = true;
       } else next[n] = this.spawn(hx, hy);
     });
-    this.retire(old, used, next);
+    if (!next.length) this.scatter(old);
+    this.parts = next;
+    this.formed = true;
+  }
+
+  // the text is gone entirely, with nothing to morph into: its pixels drift up and fade
+  scatter(old) {
+    const kick = this.em / 55;
+    for (const p of old) {
+      p.life = 1;
+      p.vx += (Math.random() - 0.5) * 120 * kick;
+      p.vy += (-40 - Math.random() * 90) * kick;
+      this.dying.push(p);
+    }
   }
 
   setPoints(pts, cols, rows) {
@@ -177,59 +189,7 @@ export class PixelText {
     this.heightPx = Math.max(1, rows * c);
     this.host.style.height = `${rows * c}px`;
 
-    if (this.steady && this.formed) return this.setSteady(pts, c, pad);
-
-    const old = this.parts;
-    const used = new Uint8Array(old.length);
-    const reach = (this.em * 1.5) ** 2;
-    const next = [];
-    for (const [tx, ty] of pts) {
-      const hx = pad + tx * c, hy = pad + ty * c;
-      let best = -1, bd = Infinity;
-      for (let i = 0; i < old.length; i++) {
-        if (used[i]) continue;
-        const dx = old[i].hx - hx, dy = old[i].hy - hy, dd = dx * dx + dy * dy;
-        if (dd < bd) { bd = dd; best = i; }
-      }
-      if (best >= 0 && bd < reach) {
-        used[best] = 1;
-        old[best].hx = hx;
-        old[best].hy = hy;
-        old[best].arriving = true;
-        next.push(old[best]);
-      } else {
-        next.push(this.spawn(hx, hy));
-      }
-    }
-    this.retire(old, used, next);
-  }
-
-  // leftover pixels: if there's a new shape, they fly into the nearest part of it
-  // and dissolve as they land (no stray letter hanging around); if the text is
-  // gone entirely, they scatter, freeze and fade
-  retire(old, used, next) {
-    const kick = this.em / 55;
-    old.forEach((p, i) => {
-      if (used[i]) return;
-      p.life = 1;
-      if (next.length) {
-        let best = next[0], bd = Infinity;
-        for (const q of next) {
-          const dx = q.hx - p.x, dy = q.hy - p.y, dd = dx * dx + dy * dy;
-          if (dd < bd) { bd = dd; best = q; }
-        }
-        p.hx = best.hx;
-        p.hy = best.hy;
-        p.merge = true;
-      } else {
-        p.merge = false;
-        p.vx += (Math.random() - 0.5) * 120 * kick;
-        p.vy += (-40 - Math.random() * 90) * kick;
-      }
-      this.dying.push(p);
-    });
-    this.parts = next;
-    this.formed = true;
+    this.morph(pts, c, pad);
   }
 
   spawn(hx, hy) {
@@ -337,23 +297,15 @@ export class PixelText {
 
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const p = this.dying[i];
-      if (p.merge) {
-        // absorbed: spring into the new word, fading out as it closes in
-        p.vx += (p.hx - p.x) * k * 1.4 * dt;
-        p.vy += (p.hy - p.y) * k * 1.4 * dt;
-        p.life -= dt * 2.6;
-      } else {
-        p.life -= dt * 1.4;
-      }
+      p.life -= dt * 1.4;
       if (p.life <= 0 || reduceMotion) { this.dying.splice(i, 1); continue; }
       p.vx *= damp; p.vy *= damp;
       p.x += p.vx * dt; p.y += p.vy * dt;
-      // the state at hand, fire while it burns and ice while it's cold: joining the next word, or
-      // going out on its own (the text cleared)
+      // the state at hand, fire while it burns and ice while it's cold
       let hot = 1;
       if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
       const col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
-      g.globalAlpha = p.life * (p.merge ? 0.7 : 0.8);
+      g.globalAlpha = p.life * 0.8;
       g.fillStyle = rgb(col);
       g.fillRect(snap(p.x), snap(p.y), size, size);
     }
