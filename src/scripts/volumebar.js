@@ -156,7 +156,7 @@ export class VolumeBar {
     g.globalAlpha = 1;
 
     // settled: the level where it's heading, no hops, every pixel home, no pointer over it, colours
-    // where they're heading -> the ticker slows it down (all that moves then is the 9-a-second shimmer)
+    // where they're heading -> the ticker slows it down (all that moves then is the 9-a-second flicker)
     this.idle = Math.abs(this.value - this.shown) < 1e-4 && !this.kick.some((k) => k > 0)
       && this.mouse.x < -1e3 && !moving
       && blast.p >= 1;

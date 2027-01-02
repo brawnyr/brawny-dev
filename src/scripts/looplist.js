@@ -48,8 +48,8 @@ function tint(ice, fire, k, bright) {
 }
 
 // draw text in the bitmap pixel font. heatAt(px, py, h) says how hot each pixel's spot is (0 ice ..
-// 1 fire). Given a time, each pixel glints on its own clock the way the kinetic pixels do: ice
-// glints slowly, fire flickers
+// 1 fire). Given a time, each pixel flickers on its own clock the way the kinetic pixels do: slow
+// when it's cold, fast when it's warm
 function drawText(g, text, x, y, cell, bright, seed, heatAt, t = null) {
   const { pts } = textShape(text);
   const size = cell >= 3 ? cell - 1 : cell - 0.5;
@@ -113,7 +113,7 @@ export class LoopList {
     let resized = 0;
     addEventListener('resize', () => { cancelAnimationFrame(resized); resized = requestAnimationFrame(() => this.render(true)); });
     this.wireRail();
-    // the names glint like every other pixel on the page: the rows on screen are redrawn 30 times a second
+    // the names flicker like every other pixel on the page: the rows on screen are redrawn 30 times a second
     this.idle = true;
     if (!reduceMotion) subscribe(this);
     // with no animation, play / pause still turns the list to fire / ice (after the blast has started)

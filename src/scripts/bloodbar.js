@@ -136,7 +136,7 @@ export class BloodBar {
     for (const p of this.parts) {
       const lit = fallNow ? 0 : clamp01(frontNow - p.cx);
       const disp = Math.hypot(p.x - p.hx, p.y - p.hy);
-      const n = hash(p.cx, p.ry, frame9) - 0.5; // shimmer
+      const n = hash(p.cx, p.ry, frame9) - 0.5; // flicker
       let col, a;
       if (lit > 0) {
         const hk = box ? blast.heatAt(box.left + p.hx, box.top + p.hy, hash(p.cx, p.ry, 1)) : wm;
@@ -181,7 +181,7 @@ export class BloodBar {
     g.globalAlpha = 1;
 
     // settled: stopped, every dot home, nothing burning, the level and colours where they're
-    // heading -> the ticker slows it down (all that moves then is the 9-a-second shimmer)
+    // heading -> the ticker slows it down (all that moves then is the 9-a-second flicker)
     this.idle = !this.playing && !this.scrub && this.mouse.x < -1e3 && !moving && !this.burning.length
       && Math.abs(this.target - this.level) < 1e-4 && blast.p >= 1;
   }

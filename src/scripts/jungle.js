@@ -4,7 +4,7 @@
 // into 45° circuit traces, thorns, blade leaves). Every frame the geometry is drawn into
 // a tiny hidden grid, one texel per pixel-cell; each lit cell becomes one fine pixel on
 // screen. Idle, everything burns hot ice blue; while music plays it dissolves into fire
-// red. The cursor scatters the pixels, and embers / frost glints drift off the branches.
+// red. The cursor scatters the pixels, and embers / frost specks drift off the branches.
 
 import { MIN_GAP } from './ticker.js';
 
@@ -341,7 +341,7 @@ export function startJungle(canvas) {
         const hsh = hash(cx, cy);
         let x = cx * CELL, y = cy * CELL;
 
-        // cursor scatters the pixels; scattered ones cool off and glint
+        // cursor scatters the pixels; scattered ones cool off
         let push = 0;
         const ddx = x - mx, ddy = y - my, d2 = ddx * ddx + ddy * ddy;
         if (d2 < R2) {
@@ -397,7 +397,7 @@ export function startJungle(canvas) {
       }
     }
 
-    // embers rising in fire mode, frost glints drifting in ice mode
+    // embers rising in fire mode, frost specks drifting in ice mode
     if (!reduce && nLit) {
       let n = (14 + m * 40) * dt;
       while (n > 0 && embers.length < 260) {

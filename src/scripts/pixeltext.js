@@ -274,11 +274,13 @@ export class PixelText {
       if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
       if (p.frost) hot *= 0.12;
       const col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
-      const flick = 0.8 + 0.2 * Math.sin(t * (6 + heat * 10) + p.ph);
-      const shimmer = sweep ? 0.88 + 0.12 * Math.sin(t * 1.7 + p.ph) : 1; // frost glints
-      // the glint pops between steps, like the recorder, murk and christ, instead of fading too gently to see
-      const glint = hot > 0.5 ? Math.round(flick * 10) / 10 : (shimmer >= 0.94 ? 1 : 0.85);
-      g.globalAlpha = (sweep ? 0.72 + 0.28 * hot : 0.55 + 0.45 * hot) * glint;
+      // flicker: every pixel pulses in brightness on its own beat, whatever its warmth: slow when it's under half warm,
+      // fast when it's over. It pops between steps, like the recorder, murk and christ, instead
+      // of fading too gently to see
+      const fast = 0.8 + 0.2 * Math.sin(t * (6 + heat * 10) + p.ph);
+      const slow = sweep ? 0.88 + 0.12 * Math.sin(t * 1.7 + p.ph) : 1;
+      const flicker = hot > 0.5 ? Math.round(fast * 10) / 10 : (slow >= 0.94 ? 1 : 0.85);
+      g.globalAlpha = (sweep ? 0.72 + 0.28 * hot : 0.55 + 0.45 * hot) * flicker;
       g.fillStyle = rgb(col);
       g.fillRect(snap(p.x), snap(p.y), size, size);
     }
