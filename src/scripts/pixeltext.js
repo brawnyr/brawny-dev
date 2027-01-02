@@ -75,7 +75,6 @@ export class PixelText {
     this.warm = idleWarm;
     this.widthPx = 1;
     this.parts = [];
-    this.dying = [];
     this.key = null;
     this.formed = false;
     this.mouse = { x: -1e4, y: -1e4 };
@@ -134,7 +133,8 @@ export class PixelText {
 
   // The one morph. Pixels whose spot is still lit stay exactly where they are (so a unit or a colon holds
   // still). The spots that change take the nearest pixels nothing kept, which
-  // fly over, and any still missing are made new. Pixels the new shape has no spot for are deleted on the spot.
+  // fly over, and any still missing are made new. Pixels the new shape has no spot for are deleted on the spot,
+  // all of them when it's empty.
   morph(pts, c, pad) {
     const old = this.parts;
     const byHome = new Map(old.map((p, i) => [`${p.hx},${p.hy}`, i]));
@@ -166,20 +166,8 @@ export class PixelText {
         next[n].arriving = true;
       } else next[n] = this.spawn(hx, hy);
     });
-    if (!next.length) this.scatter(old);
     this.parts = next;
     this.formed = true;
-  }
-
-  // the text is gone entirely, with nothing to morph into: its pixels drift up and fade
-  scatter(old) {
-    const kick = this.em / 55;
-    for (const p of old) {
-      p.life = 1;
-      p.vx += (Math.random() - 0.5) * 120 * kick;
-      p.vy += (-40 - Math.random() * 90) * kick;
-      this.dying.push(p);
-    }
   }
 
   setPoints(pts, cols, rows) {
@@ -216,7 +204,7 @@ export class PixelText {
     const { w, h } = fit(this.canvas, this.ctx);
     const g = this.ctx;
     g.clearRect(0, 0, w, h);
-    if (!this.parts.length && !this.dying.length) { this.idle = true; return; }
+    if (!this.parts.length) { this.idle = true; return; }
 
     const c = this.cell, em = this.em, kick = em / 55;
     let busy = this.mouse.x > -1e3; // the pointer is over it: react every frame
@@ -295,22 +283,8 @@ export class PixelText {
       g.fillRect(snap(p.x), snap(p.y), size, size);
     }
 
-    for (let i = this.dying.length - 1; i >= 0; i--) {
-      const p = this.dying[i];
-      p.life -= dt * 1.4;
-      if (p.life <= 0 || reduceMotion) { this.dying.splice(i, 1); continue; }
-      p.vx *= damp; p.vy *= damp;
-      p.x += p.vx * dt; p.y += p.vy * dt;
-      // the state at hand, fire while it burns and ice while it's cold
-      let hot = 1;
-      if (sweep) hot *= 0.05 + 0.95 * sweepW(p);
-      const col = lerp3(ICE[p.ice], FIRE[p.fire], hot);
-      g.globalAlpha = p.life * 0.8;
-      g.fillStyle = rgb(col);
-      g.fillRect(snap(p.x), snap(p.y), size, size);
-    }
     g.globalAlpha = 1;
-    // settled: every pixel home, nothing fading, warmth where it's heading -> the ticker slows it down
-    this.idle = !busy && !this.dying.length && Math.abs(goal - this.warm) < 0.005 && !(sweepAt && blast.p < 1);
+    // settled: every pixel home, warmth where it's heading -> the ticker slows it down
+    this.idle = !busy && Math.abs(goal - this.warm) < 0.005 && !(sweepAt && blast.p < 1);
   }
 }
